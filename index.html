@@ -204,6 +204,23 @@ body.submitmode footer,body.submitmode .stepper,body.submitmode #gear{display:no
 /* 提交模式彻底隔离属主入口：抽屉（设置/导入/导出/同步收集箱）一律不可达 */
 body.submitmode #drawer,body.submitmode #overlay{display:none!important}
 body.submitmode main{padding:12px;max-width:640px;margin:0 auto}
+/* ============ 账号与分级权限（§17） ============ */
+body.gate footer,body.gate .stepper{display:none!important}
+body.gate main{padding:16px 14px;max-width:560px;margin:0 auto}
+.authlist{border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin:10px 0;background:var(--card)}
+.authrow{display:flex;align-items:center;gap:10px;padding:12px 13px;border-bottom:1px solid var(--line);cursor:pointer}
+.authrow:last-child{border-bottom:none}
+.authrow.sel{background:var(--chip-sel);box-shadow:inset 3px 0 0 var(--green)}
+.authrow .an{font-weight:700;font-size:.92rem}
+.permrule{font-size:.78rem;padding:9px 11px;border-radius:9px;background:var(--note-bg);margin:8px 0;color:var(--ink);line-height:1.6}
+.permrule b{color:var(--green-d)}
+.permrule.no{background:var(--red-bg);color:var(--red)}
+.permrule.no b{color:var(--red)}
+.auditrow{font-size:.74rem;padding:7px 9px;border-bottom:1px solid var(--line);color:var(--gray);display:flex;gap:8px;align-items:baseline}
+.auditrow b{color:var(--ink)}
+.dataview{background:var(--note-bg);border-radius:10px;padding:11px 12px;margin-top:8px;font-size:.8rem;max-height:360px;overflow:auto}
+.dataview .dvrow{padding:5px 0;border-bottom:1px dashed var(--line)}
+.kvmini{font-size:.78rem;color:var(--gray)}
 /* 打印 / PDF 专用容器 */
 #printDoc{display:none}
 @media print{
@@ -397,12 +414,18 @@ html.reduce *{animation-duration:.001ms!important;transition-duration:.001ms!imp
     <button class="switch" id="swAnon" role="switch" aria-checked="false" aria-label="导出脱敏版"></button>
   </div>
 
+  <div class="setgroup">账号与权限</div>
+  <button class="btn" id="btnAccount">🔐 账号与权限（切换账号 / 托管授权）</button>
+  <button class="btn ghost hidden" id="btnAdmin">🛠️ 全局数据管理（开发者）</button>
+  <div class="note">数据按账号隔离：<b>普通用户</b>只能查看自己的数据，<b>开发者</b>凭私钥可查看全部用户数据。业务数据在本机以密文存放，磁盘上没有明文。</div>
+
   <div class="setgroup">本地数据（不上传任何服务器）</div>
-  <button class="btn" id="btnExport">⬇️ 导出 / 备份全部数据</button>
+  <button class="btn" id="btnExport">⬇️ 导出 / 备份我的数据（加密）</button>
+  <button class="btn ghost" id="btnAnonExport">⬇️ 导出脱敏归档（可外发）</button>
   <button class="btn ghost" id="btnImport">⬆️ 导入 / 恢复备份</button>
   <input type="file" id="fileInput" accept="application/json,.json" class="hidden" aria-hidden="true">
   <button class="btn ghost danger" id="btnClear" style="color:var(--red);border-color:var(--red)">🗑️ 一键清空全部数据</button>
-  <div class="note">所有数据仅存于本机浏览器。导出文件请妥善保存在本地或云盘，换设备或清缓存后可用「导入」恢复，避免丢失案主档案与历史。</div>
+  <div class="note">所有数据仅存于本机浏览器，并以账号密钥加密。导出文件请妥善保存在本地或云盘，换设备或清缓存后可用「导入」恢复，避免丢失案主档案与历史。</div>
 
   <div class="setgroup">一键导出（Word / PDF）</div>
   <button class="btn orange" id="btnExportDoc">📄 导出文档（选模块 / 完整文档）</button>
@@ -875,10 +898,24 @@ async function sealEnvelope(obj,pubJwk){
 /* ---------- 解开一个信封（仅属主，持有私钥） ---------- */
 async function openEnvelope(env){
   if(!SYNC.privKey) throw new Error('未解锁');
-  const rawAes=await crypto.subtle.decrypt({name:'RSA-OAEP'},SYNC.privKey,u8b64(env.ek));
+  return await openEnvelopeWith(env,SYNC.privKey);
+}
+async function openEnvelopeWith(env,privKey){
+  const rawAes=await crypto.subtle.decrypt({name:'RSA-OAEP'},privKey,u8b64(env.ek));
   const aes=await crypto.subtle.importKey('raw',rawAes,{name:'AES-GCM'},false,['decrypt']);
   const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u8b64(env.iv)},aes,u8b64(env.ct));
   return JSON.parse(u8str(new Uint8Array(pt)));
+}
+/* 依次尝试属主同步私钥与开发者私钥：托管包是用开发者公钥封装的 */
+async function openEnvelopeAny(env){
+  const tries=[];
+  if(SYNC.privKey) tries.push(SYNC.privKey);
+  if(Authz.devPriv) tries.push(Authz.devPriv);
+  let last=null;
+  for(const k of tries){
+    try{ return await openEnvelopeWith(env,k); }catch(e){ last=e; }
+  }
+  throw last||new Error('未解锁密钥库');
 }
 /* ---------- 提交链接：#s=<base64url 提交页参数>（含公钥，不含任何秘密） ----------
    用 base64url（- _ 替代 + /，去尾部 =）避免链接被转义或截断后无法还原 */
@@ -995,26 +1032,342 @@ function mergeInbox(items){
   return added;
 }
 
+/* ================================================================
+   §17 分级数据访问权限系统（开发者 / 普通用户）
+   ---------------------------------------------------------------
+   为什么不能只做「界面隐藏」：
+     本应用是纯客户端单文件应用，任何人都能打开开发者工具、直接改写
+     localStorage 或阅读源码。所以「看不到别人的数据」必须由密码学保证，
+     界面隐藏只能算第二道防线（防误触，不防恶意）。
+   密钥模型：
+     每个账号一把数据密钥 DEK（AES-256-GCM，随机 256 位）。
+     DEK 有两份封装，互为备份：
+       ① 口令封装 dekWrap ：PBKDF2-SHA256(210000) → AES-GCM 包裹 DEK
+                            → 只有账号本人输入正确口令才能解开
+       ② 托管封装 devWrap：开发者 RSA-OAEP-2048 公钥包裹 DEK
+                            → 只有持有开发者私钥的人能解开
+     数据落盘：业务数据全部用 DEK 加密后写入 localStorage，
+               AAD = "ice-ns-v1|<uid>|<字段名>"，
+               把 A 的密文搬到 B 的命名空间下会因认证标签不匹配而解密失败。
+   能力判定：Authz.check(cap, ctx) 是唯一的权限入口，拒绝即写入审计日志。
+     但真正的强制力来自「密钥持有」：把 role 字段改成 developer 也无用，
+     因为解开他人 DEK 需要开发者私钥，而开发者私钥本身被口令加密存放在
+     开发者账号包里，普通用户既拿不到、也解不开。
+   磁盘形态：localStorage 中只有密文、密文封装与公开元数据
+             （uid / 角色 / 时间），没有任何明文业务数据。
+   ================================================================ */
+const AUTH_REG='ice_auth';        /* 账号注册表（公开元数据） */
+const AUTH_ACCT='ice_acct_';      /* 单账号包：密钥封装 + 密文数据 */
+const AUTH_AUDIT='ice_audit';     /* 审计日志（仅权限事件，不含业务数据） */
+const NS_FIELDS=['flow','cases','fav','custom','records','logs','hosted'];
+/* 无 WebCrypto（如个别浏览器下的 file://）时降级为单机模式：沿用原有明文存储，不启用账号分级 */
+const LEGACY_MODE=!HAS_CRYPTO;
+
+function authUid(){ return 'u_'+Array.from(crypto.getRandomValues(new Uint8Array(8))).map(x=>x.toString(16).padStart(2,'0')).join(''); }
+function aadNs(uid,f){ return 'ice-ns-v1|'+uid+'|'+f; }
+function aadDek(uid,k){ return 'ice-dek-v1|'+uid+'|'+k; }
+function aadPriv(uid){ return 'ice-devpriv-v1|'+uid; }
+function acctKey(uid){ return AUTH_ACCT+uid; }
+function loadAcct(uid){ return LS.get(acctKey(uid),null); }
+function saveAcct(a){ LS.set(acctKey(a.uid),a); }
+
+/* ---------- 加密原语（AES-256-GCM + AAD / RSA-OAEP-2048） ---------- */
+async function aesSeal(bytes,key,aad){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:stru8(aad)},key,bytes);
+  return {iv:b64u8(iv),ct:b64u8(new Uint8Array(ct))};
+}
+async function aesOpen(box,key,aad){
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u8b64(box.iv),additionalData:stru8(aad)},key,u8b64(box.ct));
+  return new Uint8Array(pt);
+}
+async function sealJson(obj,key,aad){ return aesSeal(stru8(JSON.stringify(obj)),key,aad); }
+async function openJson(box,key,aad){ return JSON.parse(u8str(await aesOpen(box,key,aad))); }
+async function rsaWrap(pubJwk,bytes){
+  const pub=await crypto.subtle.importKey('jwk',pubJwk,{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+  const w=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,bytes);
+  return {ek:b64u8(new Uint8Array(w))};
+}
+async function rsaUnwrap(privKey,ek){
+  return new Uint8Array(await crypto.subtle.decrypt({name:'RSA-OAEP'},privKey,u8b64(ek)));
+}
+async function pubFp(jwk){
+  const canon=JSON.stringify({e:jwk.e,kty:jwk.kty,n:jwk.n});
+  const d=await crypto.subtle.digest('SHA-256',stru8(canon));
+  const h=[...new Uint8Array(d)].slice(0,6).map(x=>x.toString(16).padStart(2,'0')).join('');
+  return h.match(/.{1,4}/g).join('-').toUpperCase();
+}
+
+/* ---------- 命名空间：按账号隔离的加密数据仓 ---------- */
+const NS={
+  uid:null, key:null, dirty:{}, timer:null,
+  reset(){ this.uid=null; this.key=null; this.dirty={}; if(this.timer){clearTimeout(this.timer);this.timer=null;} },
+  value(f){
+    switch(f){
+      case 'flow': return S;
+      case 'cases': return CASES;
+      case 'fav': return FAV;
+      case 'custom': return CUSTOM;
+      case 'records': return RECORDS;
+      case 'logs': return LOGS;
+      case 'hosted': return Authz.hosted;
+    }
+    return null;
+  },
+  markDirty(f){
+    if(LEGACY_MODE){ LS.set('ice_'+f,this.value(f)); return; }   /* 降级模式：保持旧的明文行为 */
+    if(!this.uid||!this.key) return;
+    this.dirty[f]=1;
+    if(this.timer) return;
+    this.timer=setTimeout(()=>{ this.timer=null; this.flush(); },350);
+  },
+  async flush(){
+    if(LEGACY_MODE||!this.uid||!this.key) return;
+    const acct=loadAcct(this.uid)||{};
+    acct.blobs=acct.blobs||{};
+    const list=Object.keys(this.dirty); this.dirty={};
+    for(const f of list){
+      try{ acct.blobs[f]=await sealJson(this.value(f),this.key,aadNs(this.uid,f)); }
+      catch(e){ console.warn('[权限] 加密落盘失败',f,e); }
+    }
+    saveAcct(acct);
+  },
+  async flushNow(){ if(this.timer){clearTimeout(this.timer);this.timer=null;} await this.flush(); },
+  /* 解密并装载本账号数据；AAD 绑定 uid + 字段名，跨账号搬运的密文会解密失败 */
+  async hydrate(acct,key,uid){
+    const b=(acct&&acct.blobs)||{};
+    const out={};
+    for(const f of NS_FIELDS){
+      if(!b[f]) continue;
+      try{ out[f]=await openJson(b[f],key,aadNs(uid,f)); }
+      catch(e){ console.warn('[权限] 解密失败（数据被篡改或不属于本账号）',f,e); }
+    }
+    if(out.flow) Object.assign(S,out.flow);
+    if(!S.f4) S.f4=f4Empty();
+    CASES=Array.isArray(out.cases)?out.cases:[];
+    FAV=Array.isArray(out.fav)?out.fav:[];
+    CUSTOM=Array.isArray(out.custom)?out.custom:[];
+    RECORDS=Array.isArray(out.records)?out.records:[];
+    LOGS=Array.isArray(out.logs)?out.logs:[];
+    Authz.hosted=(out.hosted&&typeof out.hosted==='object')?out.hosted:{};
+    this.uid=uid; this.key=key;
+  }
+};
+
+/* ---------- 权限核心 ---------- */
+const Authz={
+  reg:null, sess:null, dekRaw:null, devPriv:null, hosted:{},
+  registry(){
+    let r=LS.get(AUTH_REG,null);
+    if(!r||typeof r!=='object') r={v:1,createdAt:new Date().toISOString(),devPub:null,devFp:'',accounts:{}};
+    if(!r.accounts) r.accounts={};
+    this.reg=r; return r;
+  },
+  saveRegistry(r){ this.reg=r; LS.set(AUTH_REG,r); },
+  accounts(){ return Object.values(this.registry().accounts||{}); },
+  ready(){ return !!(this.sess||LEGACY_MODE); },
+  isDev(){ return !!(this.sess&&this.sess.role==='developer'); },
+  /* ★ 唯一权限入口：所有越权尝试都在这里被拦下并写入审计日志 */
+  check(cap,ctx){
+    ctx=ctx||{};
+    const s=this.sess;
+    const tgt=ctx.uid||(s&&s.uid)||'';
+    const deny=(why)=>{ this.audit('拒绝',cap,tgt,why); return false; };
+    switch(cap){
+      case 'app.use': return !!(s||LEGACY_MODE);
+      case 'data.read':
+      case 'data.write':{
+        if(!s) return deny('未登录');
+        if(tgt===s.uid) return true;                                   /* 本人数据 */
+        if(cap==='data.read'&&s.role==='developer') return true;        /* 开发者可读他人数据（仍需持有密钥） */
+        return deny('越权访问他人数据');
+      }
+      case 'data.readAny':
+      case 'account.list':
+      case 'admin.view':
+      case 'audit.read':
+      case 'dev.key':
+      case 'hosted.manage':{
+        if(!s) return deny('未登录');
+        if(s.role!=='developer') return deny('需要开发者权限');
+        return true;
+      }
+      case 'account.create':
+      case 'account.switch': return !!s||LEGACY_MODE;
+      default: return deny('未知能力');
+    }
+  },
+  audit(result,cap,target,why){
+    try{
+      const list=LS.get(AUTH_AUDIT,[]);
+      list.unshift({ts:new Date().toISOString(),actor:(this.sess&&this.sess.uid)||'anonymous',
+        result:result,cap:cap,target:target||'',why:why||''});
+      LS.set(AUTH_AUDIT,list.slice(0,500));
+    }catch(e){}
+  },
+  auditList(){ return LS.get(AUTH_AUDIT,[]); },
+  /* 登录：口令 → 解开 DEK；开发者额外解开自己的 RSA 私钥（用于托管封装） */
+  async login(uid,pass){
+    const acct=loadAcct(uid);
+    if(!acct||!acct.dekWrap) throw new Error('账号不存在或数据已被清除');
+    const dk=await deriveKey(pass,acct.dekWrap.salt);
+    let dekRaw;
+    try{ dekRaw=await aesOpen(acct.dekWrap,dk,aadDek(uid,'pass')); }
+    catch(e){ throw new Error('口令不正确'); }
+    let priv=null;
+    if(acct.privWrap){
+      const pdk=await deriveKey(pass,acct.privWrap.salt);
+      try{
+        const praw=await aesOpen(acct.privWrap,pdk,aadPriv(uid));
+        priv=await crypto.subtle.importKey('pkcs8',praw,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+      }catch(e){ throw new Error('口令不正确'); }
+    }
+    this.sess={uid:uid,name:acct.name,role:acct.role,at:new Date().toISOString()};
+    this.dekRaw=dekRaw; this.devPriv=priv;
+    const reg=this.registry();
+    if(reg.accounts[uid]){ reg.accounts[uid].lastLogin=new Date().toISOString(); this.saveRegistry(reg); }
+    this.audit('允许','login',uid,'登录成功');
+    return this.sess;
+  },
+  /* 注销：清空内存中的 DEK 与开发者私钥 */
+  logout(){
+    if(this.sess) this.audit('允许','logout',this.sess.uid,'退出登录');
+    this.sess=null; this.dekRaw=null; this.devPriv=null; this.hosted={};
+    NS.reset();
+  }
+};
+
+/* ---------- 创建账号 ---------- */
+async function createAccount(opt){
+  opt=opt||{};
+  if(!HAS_CRYPTO) throw new Error('当前环境不支持加密，无法创建账号');
+  const name=String(opt.name||'').trim();
+  const pass=String(opt.pass||'');
+  if(!name) throw new Error('请填写账号名称');
+  if(pass.length<6) throw new Error('口令至少 6 位');
+  const role=opt.role==='developer'?'developer':'user';
+  const uid=authUid();
+  const dekRaw=crypto.getRandomValues(new Uint8Array(32));
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const dk=await deriveKey(pass,b64u8(salt));
+  const acct={v:1,uid:uid,name:name,role:role,createdAt:new Date().toISOString(),
+    dekWrap:Object.assign({salt:b64u8(salt)},await aesSeal(dekRaw,dk,aadDek(uid,'pass'))),
+    devWrap:null,privWrap:null,pub:null,blobs:{}};
+  const reg=Authz.registry();
+  let devPub=opt.devPub||reg.devPub||null;
+  if(role==='developer'){
+    const kp=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,
+      publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
+    acct.pub=await crypto.subtle.exportKey('jwk',kp.publicKey);
+    const privRaw=await crypto.subtle.exportKey('pkcs8',kp.privateKey);
+    const psalt=crypto.getRandomValues(new Uint8Array(16));
+    const pdk=await deriveKey(pass,b64u8(psalt));
+    acct.privWrap=Object.assign({salt:b64u8(psalt)},await aesSeal(privRaw,pdk,aadPriv(uid)));
+    devPub=acct.pub;                        /* 开发者用自己的公钥托管自己的 DEK */
+  }
+  if(devPub){ try{ acct.devWrap=await rsaWrap(devPub,dekRaw); }catch(e){ acct.devWrap=null; } }
+  saveAcct(acct);
+  reg.accounts[uid]={uid:uid,name:name,role:role,createdAt:acct.createdAt,lastLogin:''};
+  if(role==='developer'){ reg.devPub=acct.pub; reg.devFp=await pubFp(acct.pub); }
+  Authz.saveRegistry(reg);
+  return acct;
+}
+
+/* ---------- 开发者托管：把本账号 DEK 交给开发者公钥包裹 ---------- */
+async function buildHostPackage(){
+  if(!Authz.sess) throw new Error('请先登录');
+  const reg=Authz.registry();
+  if(!reg.devPub) throw new Error('尚未获取开发者公钥（请用开发者邀请链接打开本应用）');
+  await NS.flushNow();
+  const acct=loadAcct(Authz.sess.uid)||{};
+  const devWrap=await rsaWrap(reg.devPub,Authz.dekRaw);
+  acct.devWrap=devWrap; saveAcct(acct);      /* 本机也留一份，同机开发者可直接查看 */
+  return {kind:'authz-ns',v:1,uid:Authz.sess.uid,name:Authz.sess.name,role:Authz.sess.role,
+    createdAt:acct.createdAt,devWrap:devWrap,blobs:acct.blobs||{}};
+}
+/* 开发者接收一个用户数据包（来自收集箱或文件导入） */
+function importHosted(pkg){
+  if(!Authz.check('hosted.manage')) throw new Error('需要开发者权限');
+  if(!pkg||pkg.kind!=='authz-ns'||!pkg.uid||!pkg.devWrap||!pkg.blobs) throw new Error('不是有效的用户数据包');
+  Authz.hosted[pkg.uid]=pkg;
+  NS.markDirty('hosted');
+  return pkg;
+}
+/* 开发者解密任意账号的数据（靠托管封装拿到 DEK） */
+async function decryptAccountData(uid){
+  if(!Authz.check('data.read',{uid:uid})) throw new Error('权限不足：无权查看该账号数据');
+  const acct=loadAcct(uid);
+  if(!acct) throw new Error('该账号数据不在本机');
+  let dekRaw=null;
+  if(uid===Authz.sess.uid) dekRaw=Authz.dekRaw;
+  else{
+    if(!acct.devWrap) throw new Error('该账号未授权开发者托管（缺少托管封装）');
+    if(!Authz.devPriv) throw new Error('缺少开发者私钥，无法解开托管封装');
+    dekRaw=await rsaUnwrap(Authz.devPriv,acct.devWrap.ek);
+  }
+  return decryptBlobs(acct.blobs||{},uid,dekRaw);
+}
+async function decryptHostedData(pkg){
+  if(!Authz.check('data.read',{uid:pkg.uid})) throw new Error('权限不足：无权查看该账号数据');
+  if(!Authz.devPriv) throw new Error('缺少开发者私钥，无法解开托管封装');
+  const dekRaw=await rsaUnwrap(Authz.devPriv,pkg.devWrap.ek);
+  return decryptBlobs(pkg.blobs||{},pkg.uid,dekRaw);
+}
+async function decryptBlobs(blobs,uid,dekRaw){
+  const key=await crypto.subtle.importKey('raw',dekRaw,{name:'AES-GCM'},false,['decrypt']);
+  const out={};
+  for(const f of NS_FIELDS){
+    if(!blobs[f]) continue;
+    try{ out[f]=await openJson(blobs[f],key,aadNs(uid,f)); }
+    catch(e){ console.warn('[权限] 该账号数据解密失败',f,e); }
+  }
+  return out;
+}
+
+/* ---------- 开发者邀请（携带开发者公钥，公开信息） ---------- */
+function readDevInvite(){
+  const m=String(location.hash||'').match(/#a=([^&]+)/);
+  if(!m) return null;
+  const d=b64urlDec(m[1]);
+  if(!d||!d.pub||d.pub.kty!=='RSA') return null;
+  return d;
+}
+function buildDevInvite(){
+  const reg=Authz.registry();
+  if(!reg.devPub) return '';
+  const payload={v:1,pub:reg.devPub,fp:reg.devFp,name:(Authz.sess&&Authz.sess.name)||'开发者',
+    ep:SYNC.cfg.endpoint||'',ch:SYNC.cfg.channel||'',lb:SYNC.cfg.label||'pobing-sync',
+    rp:SYNC.cfg.repo?SYNC.cfg.owner+'/'+SYNC.cfg.repo:''};
+  return location.origin+location.pathname+'#a='+b64urlEnc(payload);
+}
+
 
 const SET = Object.assign({dark:false, vib:true, snd:true, reduce:false, fs:1, anon:false}, LS.get('ice_settings',{}));
-const S = Object.assign({step:0, scene:'home', type:'introvert', tone:'t',
+const S_DEF = {step:0, scene:'home', type:'introvert', tone:'t',
   name:'', unit:'社区社工站', me:'张', gap:7, gapd:'', rate:'loose', memo:'', date:'',
-  f4:f4Empty()},
-  LS.get('ice_flow',{}));
-if(!S.f4) S.f4=f4Empty();
-let CASES = LS.get('ice_cases', []);          // 案主档案
-let FAV = LS.get('ice_fav', []);              // 收藏的标识
-let CUSTOM = LS.get('ice_custom', []);        // 自定义话术
-let RECORDS = LS.get('ice_records', []);      // 个案面谈记录（模块）
-let LOGS = LS.get('ice_logs', []);            // 每周实习工作记录（模块）
+  f4:f4Empty()};
+/* 升级前留在本机的明文数据：降级单机模式直接沿用；正常模式仅用于首次建号时的一次性迁移 */
+const LEGACY_SNAP={flow:LS.get('ice_flow',{}),cases:LS.get('ice_cases',[]),fav:LS.get('ice_fav',[]),
+  custom:LS.get('ice_custom',[]),records:LS.get('ice_records',[]),logs:LS.get('ice_logs',[])};
+const HAS_LEGACY=!!(LEGACY_SNAP.cases.length||LEGACY_SNAP.records.length||LEGACY_SNAP.logs.length
+  ||LEGACY_SNAP.custom.length||LEGACY_SNAP.fav.length||Object.keys(LEGACY_SNAP.flow||{}).length);
+const S = Object.assign({},S_DEF, LEGACY_MODE?LEGACY_SNAP.flow:{});
+S.f4=Object.assign(f4Empty(),S.f4||{});
+let CASES = LEGACY_MODE?LEGACY_SNAP.cases:[];   // 案主档案（按账号加密存放）
+let FAV = LEGACY_MODE?LEGACY_SNAP.fav:[];       // 收藏的标识
+let CUSTOM = LEGACY_MODE?LEGACY_SNAP.custom:[]; // 自定义话术
+let RECORDS = LEGACY_MODE?LEGACY_SNAP.records:[]; // 个案面谈记录（模块）
+let LOGS = LEGACY_MODE?LEGACY_SNAP.logs:[];     // 每周实习工作记录（模块）
 
+/* 主题类设置：全局共享、不含隐私，仍以明文存本机 */
 function saveSettings(){ LS.set('ice_settings',SET); }
-function saveFlow(){ LS.set('ice_flow',S); }
-function saveCases(){ LS.set('ice_cases',CASES); }
-function saveFav(){ LS.set('ice_fav',FAV); }
-function saveCustom(){ LS.set('ice_custom',CUSTOM); }
-function saveRecords(){ LS.set('ice_records',RECORDS); }
-function saveLogs(){ LS.set('ice_logs',LOGS); }
+/* 业务数据：全部进入当前账号的加密命名空间（降级单机模式除外） */
+function saveFlow(){ NS.markDirty('flow'); }
+function saveCases(){ NS.markDirty('cases'); }
+function saveFav(){ NS.markDirty('fav'); }
+function saveCustom(){ NS.markDirty('custom'); }
+function saveRecords(){ NS.markDirty('records'); }
+function saveLogs(){ NS.markDirty('logs'); }
 
 /* ============ 主题 & 无障碍 ============ */
 function applyTheme(){
@@ -1105,6 +1458,7 @@ const Doc = {
 };
 function render(){
   if(tm){ clearInterval(tm); tm=null; }   // 切换视图时停止计时，避免操作已移除节点
+  if(!Authz.ready()){ renderAuthGate(); return; }   // 未登录：只显示门禁页，不渲染任何业务视图
   stepper(); headerTag();
   const mod=App.get(PAGE);
   const v=$('#view');
@@ -1591,34 +1945,75 @@ function installViewHTML(){
 
 /* ============ 页脚 / 路由 ============ */
 /* 提交模式下锁定路由：提交者只能停留在提交页，无法进入属主的任何视图 */
-function goPage(p){ if(SUBMIT_P){ return; } PAGE=p; if(p==='flow'){} render(); }
+function goPage(p){
+  if(SUBMIT_P){ return; }
+  if(!Authz.ready()){ renderAuthGate(); return; }          // 未登录不进入任何业务视图
+  if(p==='admin'&&!Authz.check('admin.view')){ toast('无权访问：全局数据仅开发者可见'); return; }
+  PAGE=p; render();
+}
 
 /* ============ 设置抽屉交互 ============ */
-function openDrawer(){ if(SUBMIT_P) return; $('#drawer').classList.add('on'); $('#overlay').classList.add('on'); }
+function openDrawer(){
+  if(SUBMIT_P) return;
+  if(!Authz.ready()){ renderAuthGate(); return; }
+  const ad=$('#btnAdmin');
+  if(ad) ad.classList.toggle('hidden',!Authz.isDev());
+  $('#drawer').classList.add('on'); $('#overlay').classList.add('on');
+}
 function closeDrawer(){ $('#drawer').classList.remove('on'); $('#overlay').classList.remove('on'); }
 
 /* ============ 数据导出 / 导入 / 清空 ============ */
-function exportData(){
-  // 脱敏（SET.anon）：去掉姓名等可识别信息，仅保留方法论字段，用于外发/交接/归档合规
-  const cases = SET.anon ? CASES.map(c=>({
-    ...c, name:'案主(已脱敏)', memo:'（已脱敏）', privacy:'deidentified'
-  })) : CASES;
+function downloadJSON(payload,name){
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},300);
+}
+/* 备份导出：只含「当前账号」的加密命名空间（含本人口令封装，可换设备恢复） */
+async function exportData(){
+  if(!Authz.ready()){ toast('请先登录'); return; }
+  if(LEGACY_MODE){ exportLegacyBackup(); return; }
+  await NS.flushNow();
+  const acct=loadAcct(Authz.sess.uid)||{};
+  const payload={ app:'社工破冰器', ver:3, model:'IcebreakingCase', mode:'encrypted-ns',
+    exportedAt:new Date().toISOString(), anonymized:false,
+    account:{ uid:acct.uid, name:Authz.sess.name, role:Authz.sess.role, createdAt:acct.createdAt },
+    settings:SET,
+    /* 只含本账号的密文数据与本人口令封装：不含任何他人数据，也不含开发者私钥明文
+       （开发者私钥本身也被口令加密，备份后凭同一口令即可恢复托管查看能力） */
+    ns:{ uid:acct.uid, dekWrap:acct.dekWrap, devWrap:acct.devWrap||null, privWrap:acct.privWrap||null, blobs:acct.blobs||{} },
+    /* 同步：只备份通道配置与密文收件箱。属主私钥（密钥库）虽经口令加密，仍建议单独保管，
+       因此备份文件等同于「属主凭据」，请按机密材料保管。 */
+    sync:{ cfg:SYNC.cfg, vault:SYNC.vault, inbox:SYNC.inbox, lastSync:SYNC.lastSync } };
+  downloadJSON(payload,'破冰器备份_'+(acct.name||'账号')+'_'+new Date().toISOString().slice(0,10)+'.json');
+  toast('已导出本账号的加密备份 ✓（仅含你自己的数据）');
+}
+/* 脱敏归档导出：明文 + 去可识别信息，仅供外发 / 交接 / 归档合规 */
+function exportAnonArchive(){
+  if(!Authz.ready()){ toast('请先登录'); return; }
+  const cases=CASES.map(c=>({...c,name:'案主(已脱敏)',memo:'（已脱敏）',privacy:'deidentified'}));
+  const recs=RECORDS.map(r=>({...r,clientName:'（已脱敏）',purpose:'（已脱敏）',dialogue:(r.dialogue||[]).map(d=>({...d,say:'（已脱敏）'}))}));
+  const logs=LOGS.map(l=>({...l,studentName:'（已脱敏）',studentId:'（已脱敏）'}));
+  const payload={ app:'社工破冰器', ver:2, model:'IcebreakingCase',
+    exportedAt:new Date().toISOString(), anonymized:true,
+    account:{ uid:(Authz.sess&&Authz.sess.uid)||'', name:(Authz.sess&&Authz.sess.name)||'' },
+    settings:SET, flow:stripIdentifiable(S), cases, fav:FAV, custom:CUSTOM, records:recs, logs };
+  downloadJSON(payload,'破冰器脱敏归档_'+new Date().toISOString().slice(0,10)+'.json');
+  toast('已导出脱敏归档（去姓名，可外发）');
+}
+/* 降级单机模式：沿用旧版明文备份格式 */
+function exportLegacyBackup(){
   const anon=!!SET.anon;
+  const cases=anon?CASES.map(c=>({...c,name:'案主(已脱敏)',memo:'（已脱敏）',privacy:'deidentified'})):CASES;
   const recs=anon?RECORDS.map(r=>({...r,clientName:'（已脱敏）',purpose:'（已脱敏）',dialogue:(r.dialogue||[]).map(d=>({...d,say:'（已脱敏）'}))})):RECORDS;
   const logs=anon?LOGS.map(l=>({...l,studentName:'（已脱敏）',studentId:'（已脱敏）'})):LOGS;
   const payload={ app:'社工破冰器', ver:2, model:'IcebreakingCase',
     exportedAt:new Date().toISOString(), anonymized:anon,
     settings:SET, flow:anon?stripIdentifiable(S):S, cases, fav:FAV, custom:CUSTOM, records:recs, logs,
-    /* 同步：只备份通道配置与密文收件箱。
-       密钥库虽经口令加密，仍建议单独保管；属主令牌一并备份（便于换设备），
-       因此备份文件等同于「属主凭据」，请按机密材料保管。 */
     sync:{ cfg:SYNC.cfg, vault:SYNC.vault, inbox:SYNC.inbox, lastSync:SYNC.lastSync } };
-  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');
-  a.href=url; a.download=(SET.anon?'破冰器脱敏归档_':'破冰器备份_')+new Date().toISOString().slice(0,10)+'.json';
-  document.body.appendChild(a); a.click();
-  setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},300);
+  downloadJSON(payload,(SET.anon?'破冰器脱敏归档_':'破冰器备份_')+new Date().toISOString().slice(0,10)+'.json');
   toast(SET.anon?'已导出脱敏版（去姓名，可外发）':'已导出完整备份，请妥善保存');
 }
 // §13/§2 隐私边界：脱敏流程里的可识别字段
@@ -1688,35 +2083,96 @@ function injectManifest(){
   link.href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m));
   document.head.appendChild(link);
 }
+/* 导入备份：按账号隔离 —— 只能恢复「自己账号」的数据 */
 function importData(file){
+  if(!Authz.ready()){ toast('请先登录'); return; }
   const r=new FileReader();
-  r.onload=()=>{
+  r.onload=async()=>{
     try{
       const d=JSON.parse(r.result);
-      if(d.settings)Object.assign(SET,d.settings);
-      if(d.flow)Object.assign(S,d.flow);
-      if(Array.isArray(d.cases))CASES=d.cases;
-      if(Array.isArray(d.fav))FAV=d.fav;
-      if(Array.isArray(d.custom))CUSTOM=d.custom;
-      if(Array.isArray(d.records))RECORDS=d.records;
-      if(Array.isArray(d.logs))LOGS=d.logs;
-      if(d.sync){
-        if(d.sync.cfg)SYNC.cfg=Object.assign(SYNC.cfg,d.sync.cfg);
-        if(d.sync.vault)SYNC.vault=d.sync.vault;
-        if(Array.isArray(d.sync.inbox))SYNC.inbox=d.sync.inbox;
-        if(d.sync.lastSync)SYNC.lastSync=d.sync.lastSync;
-        saveSyncCfg(); saveSyncVault(); saveSyncInbox(); saveSyncMeta();
-        lockVault();               // 恢复后强制重新解锁，私钥不留在内存
+      if(d.mode==='encrypted-ns'&&d.ns){ await restoreNamespace(d.ns,d); }
+      else{
+        /* 旧版明文备份：恢复进当前账号的命名空间 */
+        if(d.settings)Object.assign(SET,d.settings);
+        if(d.flow)Object.assign(S,d.flow);
+        if(Array.isArray(d.cases))CASES=d.cases;
+        if(Array.isArray(d.fav))FAV=d.fav;
+        if(Array.isArray(d.custom))CUSTOM=d.custom;
+        if(Array.isArray(d.records))RECORDS=d.records;
+        if(Array.isArray(d.logs))LOGS=d.logs;
+        if(d.sync){
+          if(d.sync.cfg)SYNC.cfg=Object.assign(SYNC.cfg,d.sync.cfg);
+          if(d.sync.vault)SYNC.vault=d.sync.vault;
+          if(Array.isArray(d.sync.inbox))SYNC.inbox=d.sync.inbox;
+          if(d.sync.lastSync)SYNC.lastSync=d.sync.lastSync;
+          saveSyncCfg(); saveSyncVault(); saveSyncInbox(); saveSyncMeta();
+          lockVault();               // 恢复后强制重新解锁，私钥不留在内存
+        }
+        saveSettings(); saveFlow(); saveCases(); saveFav(); saveCustom(); saveRecords(); saveLogs();
+        applyTheme(); render(); closeDrawer();
+        toast('已从备份恢复 ✓'+(d.sync?'（同步密钥库需重新解锁）':''));
       }
-      saveSettings(); saveFlow(); saveCases(); saveFav(); saveCustom(); saveRecords(); saveLogs();
-      applyTheme(); render(); closeDrawer();
-      toast('已从备份恢复 ✓'+(d.sync?'（同步密钥库需重新解锁）':''));
-    }catch(e){ toast('文件无法识别，恢复失败'); }
+    }catch(e){ toast('文件无法识别，恢复失败：'+(e.message||e)); }
   };
   r.readAsText(file);
 }
-function clearAll(){
-  if(!confirm('确定清空全部本地数据？\n包括案主档案、收藏、自定义话术、同步密钥库与收件箱。\n建议先「导出/备份」。此操作不可恢复。')) return;
+/* 恢复加密命名空间：uid 必须与当前账号一致，否则按越权处理 */
+async function restoreNamespace(ns,doc){
+  const me=Authz.sess;
+  if(!me) throw new Error('请先登录');
+  if(ns.uid!==me.uid){
+    if(me.role==='developer'&&ns.devWrap){ importHosted({kind:'authz-ns',v:1,uid:ns.uid,name:(doc.account&&doc.account.name)||ns.uid,role:(doc.account&&doc.account.role)||'user',createdAt:(doc.account&&doc.account.createdAt)||'',devWrap:ns.devWrap,blobs:ns.blobs||{}}); toast('已作为受托管用户导入（可在全局数据页查看）'); render(); return; }
+    Authz.audit('拒绝','data.write',ns.uid,'越权导入他人账号数据');
+    throw new Error('该备份属于其他账号，普通用户无法导入');
+  }
+  const acct=loadAcct(me.uid)||{};
+  acct.blobs=ns.blobs||{};
+  if(ns.dekWrap)acct.dekWrap=ns.dekWrap;
+  if(ns.devWrap)acct.devWrap=ns.devWrap;
+  saveAcct(acct);
+  await NS.hydrate(acct,NS.key,me.uid);
+  render(); closeDrawer();
+  toast('已恢复本账号数据 ✓');
+}
+/* 从门禁页恢复账号：在新设备上用备份文件重建本机账号 */
+async function restoreFromBackup(file){
+  try{
+    const txt=await file.text();
+    const d=JSON.parse(txt);
+    if(!d||d.mode!=='encrypted-ns'||!d.ns||!d.ns.uid||!d.ns.dekWrap) throw new Error('不是本应用的有效备份文件');
+    const ns=d.ns;
+    if(Authz.sess){ await restoreNamespace(ns,d); return; }
+    /* 本机还没有该账号：登记本地账号（口令封装原样保留，口令不变） */
+    const reg=Authz.registry();
+    if(!reg.accounts[ns.uid]){
+      const acct={v:1,uid:ns.uid,name:(d.account&&d.account.name)||ns.uid,role:(d.account&&d.account.role)||'user',
+        createdAt:(d.account&&d.account.createdAt)||new Date().toISOString(),
+        dekWrap:ns.dekWrap,devWrap:ns.devWrap||null,privWrap:ns.privWrap||null,pub:(d.account&&d.account.pub)||null,blobs:ns.blobs||{}};
+      saveAcct(acct);
+      reg.accounts[ns.uid]={uid:ns.uid,name:acct.name,role:acct.role,createdAt:acct.createdAt,lastLogin:''};
+      Authz.saveRegistry(reg);
+    }
+    const pass=prompt('账号「'+((d.account&&d.account.name)||ns.uid)+'」已在本机登记。\n请输入该账号的原口令以完成恢复：');
+    if(!pass) return;
+    await Authz.login(ns.uid,pass);
+    await afterLogin(false);
+    toast('账号已恢复 ✓');
+  }catch(e){ toast('恢复失败：'+(e.message||e)); }
+}
+async function clearAll(){
+  if(!Authz.ready()){ toast('请先登录'); return; }
+  const isDev=Authz.isDev();
+  const msg=isDev
+    ? '确定清空全部本地数据？\n包括你自己与其他账号的案主档案、记录、日志，以及同步密钥库与收件箱。\n（账号与审计日志保留）建议先「导出/备份」。此操作不可恢复。'
+    : '确定清空你名下全部本地数据？\n包括案主档案、记录、日志、自定义话术，以及同步密钥库与收件箱。\n（账号与解锁口令保留）建议先「导出/备份」。此操作不可恢复。';
+  if(!confirm(msg)) return;
+  if(!LEGACY_MODE&&isDev&&confirm('是否一并清空本机其他账号的数据？\n（该操作普通用户无法执行）')){
+    Authz.accounts().forEach(a=>{
+      if(a.uid===Authz.sess.uid) return;
+      const ac=loadAcct(a.uid);
+      if(ac){ ac.blobs={}; saveAcct(ac); }
+    });
+  }
   ['ice_settings','ice_flow','ice_cases','ice_fav','ice_custom','ice_records','ice_logs',
    'ice_sync_cfg','ice_sync_vault','ice_sync_inbox','ice_sync_meta'].forEach(k=>localStorage.removeItem(k));
   CASES=[]; FAV=[]; CUSTOM=[]; RECORDS=[]; LOGS=[];
@@ -1724,6 +2180,7 @@ function clearAll(){
   SYNC.vault=null; SYNC.inbox=[]; lockVault(); syncSaveDecrypted({});
   Object.assign(SET,{dark:false,vib:true,snd:true,reduce:false,fs:1});
   Object.assign(S,{step:0,scene:'home',type:'introvert',tone:'t',name:'',unit:'社区社工站',me:'张',gap:7,gapd:'',rate:'loose',memo:'',date:'',f4:f4Empty()});
+  if(!LEGACY_MODE){ Authz.hosted={}; NS_FIELDS.forEach(f=>NS.markDirty(f)); await NS.flushNow(); }
   applyTheme(); render(); closeDrawer();
   toast('已全部清空');
 }
@@ -1736,6 +2193,9 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#overlay')){ closeDrawer(); closePhraseModal(); return; }
   if(e.target.closest('#drawerClose')){ closeDrawer(); return; }
   if(e.target.closest('#btnExport')){ exportData(); return; }
+  if(e.target.closest('#btnAnonExport')){ exportAnonArchive(); return; }
+  if(e.target.closest('#btnAccount')){ closeDrawer(); goPage('account'); return; }
+  if(e.target.closest('#btnAdmin')){ closeDrawer(); goPage('admin'); return; }
   if(e.target.closest('#btnImport')){ $('#fileInput').click(); return; }
   if(e.target.closest('#btnClear')){ clearAll(); return; }
   if(e.target.closest('#btnShare')){ copyShareLink(); return; }
@@ -2430,10 +2890,16 @@ async function doSync(manual){
   }finally{ syncUI.busy=false; }
 }
 async function syncDecryptOne(id){
-  if(!SYNC.unlocked){ toast('请先解锁密钥库'); return; }
+  if(!SYNC.unlocked&&!Authz.devPriv){ toast('请先解锁密钥库（或以开发者身份登录）'); return; }
   const it=SYNC.inbox.find(x=>x.id===id); if(!it)return;
   try{
-    const obj=await openEnvelope(it.env);
+    const obj=await openEnvelopeAny(it.env);
+    if(obj&&obj.kind==='authz-ns'){
+      /* 用户托管包：登记为受托管用户，开发者可在全局数据页查看 */
+      try{ importHosted(obj); await NS.flushNow(); toast('已接收用户托管包 ✓ 前往「全局数据管理」查看'); }
+      catch(e){ toast('托管包已收到，但导入被拒：'+(e.message||e)); }
+      return;
+    }
     const D=syncDecrypted(); D[id]=obj; syncSaveDecrypted(D);
     const el=document.querySelector('[data-sync-body="'+id+'"]');
     if(el) el.textContent=formatDecrypted(obj);
@@ -2814,6 +3280,320 @@ function renderSubmitMode(){
   bindSubmit();
 }
 
+/* ================================================================
+   §17.1 账号门禁 / 账号页 / 开发者全局数据页
+   ================================================================ */
+const authUI={mode:'pick',role:'user',uid:'',busy:false};
+
+function applyDevInvite(){
+  const inv=readDevInvite();
+  if(!inv) return;
+  const reg=Authz.registry();
+  if(!reg.devPub){ reg.devPub=inv.pub; reg.devFp=inv.fp||''; reg.devEp=inv.ep||''; Authz.saveRegistry(reg); }
+  else if(!reg.devEp&&inv.ep){ reg.devEp=inv.ep; Authz.saveRegistry(reg); }
+}
+/* ---------- 门禁页 ---------- */
+function renderAuthGate(){
+  document.body.classList.add('gate');
+  $('#view').innerHTML=authGateHTML();
+  bindAuthGate();
+}
+function authGateHTML(){
+  const reg=Authz.registry();
+  const accs=Object.values(reg.accounts||{});
+  const inv=readDevInvite();
+  let h=`<div class="card">
+    <h2>🔐 账号与数据权限</h2>
+    <p class="sub">本工具按账号隔离数据：<b>开发者</b>可查看全部用户数据，<b>普通用户</b>只能查看自己的数据。业务数据在本机以密文保存，密钥只在解锁后存在于内存。</p>`;
+  if(inv){
+    h+=`<div class="permrule">已收到开发者邀请（公钥指纹 <b>${esc(inv.fp||'—')}</b>）。创建账号后，你的 DEK 会额外用开发者公钥托管一份，开发者据此可在你授权后查看你的数据。</div>`;
+  }
+  if(LEGACY_MODE){
+    h+=`<div class="permrule no">当前环境不支持 WebCrypto（需通过 HTTPS 或 localhost 打开），无法启用加密账号体系，已降级为单机模式。</div>
+      <div class="btnrow"><button class="btn" id="agLegacy">以单机模式继续</button></div>`;
+  }else if(!accs.length){
+    h+=`<div class="permrule">本机尚无账号。请选择你的身份后创建账号：</div>
+      <div class="btnrow">
+        <button class="btn" id="agDev">🛠️ 创建开发者账号</button>
+        <button class="btn ghost" id="agUser">👤 创建普通用户账号</button>
+      </div>
+      ${HAS_LEGACY?'<div class="permrule">检测到本机存有旧版本留下的明文数据（案主档案 / 记录 / 日志）。创建第一个账号时可一并迁入该账号，迁移后原明文将从此设备移除。</div>':''}`;
+  }else if(authUI.mode!=='create'){
+    h+=`<div class="permrule">选择账号并输入口令登录：</div>
+      <div class="authlist">${accs.map(a=>`<div class="authrow ${authUI.uid===a.uid?'sel':''}" data-agacct="${esc(a.uid)}">
+        <div><div class="an">${esc(a.name)}</div>
+        <div style="font-size:.72rem;color:var(--gray)">${a.role==='developer'?'可查看全部用户数据':'仅可查看本人数据'}${a.lastLogin?' · 上次登录 '+esc(String(a.lastLogin).slice(0,10)):''}</div></div>
+        <span class="pill ${a.role==='developer'?'ok':'mute'}">${a.role==='developer'?'开发者':'普通用户'}</span>
+      </div>`).join('')}</div>
+      <div class="field"><label for="agPass">口令</label><input type="password" id="agPass" autocomplete="current-password" placeholder="输入该账号的口令"></div>
+      <div class="btnrow">
+        <button class="btn" id="agLogin">🔓 登录</button>
+        <button class="btn ghost" id="agNew">➕ 新建账号</button>
+      </div>`;
+  }
+  if(authUI.mode==='create'&&!LEGACY_MODE){
+    h+=`<div class="sec-title">创建账号</div>
+      <div class="field"><label for="agName">账号名称（显示名）</label><input type="text" id="agName" placeholder="例如：张三 / 社工组 A" maxlength="24"></div>
+      <div class="field"><label for="agPass2">设置口令（至少 6 位）</label><input type="password" id="agPass2" autocomplete="new-password" placeholder="仅你自己知道；忘记将无法解开本机数据"></div>
+      <div class="field"><label for="agPass3">确认口令</label><input type="password" id="agPass3" autocomplete="new-password"></div>
+      <div class="field"><label for="agRole">身份</label>
+        <select id="agRole">
+          <option value="user" ${authUI.role==='user'?'selected':''}>普通用户（仅查看本人数据）</option>
+          <option value="developer" ${authUI.role==='developer'?'selected':''}>开发者（可查看全部用户数据）</option>
+        </select></div>
+      ${HAS_LEGACY&&!accs.length?'<div class="permrule">☑ 将把本机旧版明文数据迁入这个账号（迁移后原明文从本机移除）</div>':''}
+      <div class="btnrow"><button class="btn" id="agCreate">创建并进入</button><button class="btn ghost" id="agBack">返回</button></div>`;
+  }
+  h+=`<div class="btnrow"><button class="btn ghost" id="agRestore">📦 我有备份文件（恢复账号）</button></div>
+    <input type="file" id="agFile" accept="application/json,.json" class="hidden" aria-hidden="true">
+    <div class="note">🔒 权限规则：<b>开发者</b>用 RSA 私钥解开各账号的托管封装，因此可查看全部用户数据；<b>普通用户</b>只持有自己账号的 DEK，无法解开他人数据 —— 改写本地存储也会因 AAD 校验失败而解不开。</div>
+  </div>`;
+  return h;
+}
+function bindAuthGate(){
+  const on=(id,fn)=>{const el=document.getElementById(id); if(el)el.onclick=fn;};
+  on('agDev',()=>{authUI.mode='create';authUI.role='developer';renderAuthGate();});
+  on('agUser',()=>{authUI.mode='create';authUI.role='user';renderAuthGate();});
+  on('agNew',()=>{authUI.mode='create';renderAuthGate();});
+  on('agBack',()=>{authUI.mode=Authz.accounts().length?'login':'pick';renderAuthGate();});
+  on('agLegacy',()=>enterLegacyMode());
+  $$('[data-agacct]').forEach(el=>el.onclick=()=>{authUI.uid=el.dataset.agacct;renderAuthGate();});
+  on('agLogin',()=>doAuthLogin());
+  on('agCreate',()=>doAuthCreate());
+  on('agRestore',()=>{const f=document.getElementById('agFile'); if(f)f.click();});
+  const file=document.getElementById('agFile');
+  if(file)file.onchange=()=>{ if(file.files&&file.files[0]) restoreFromBackup(file.files[0],true); };
+}
+async function doAuthLogin(){
+  const accs=Authz.accounts();
+  const uid=authUI.uid||(accs[0]&&accs[0].uid);
+  const pass=(document.getElementById('agPass')||{}).value||'';
+  if(!uid){ toast('请先选择账号'); return; }
+  if(!pass){ toast('请输入口令'); return; }
+  const btn=document.getElementById('agLogin');
+  if(btn){ btn.disabled=true; btn.textContent='解锁中…'; }
+  try{ await Authz.login(uid,pass); await afterLogin(false); }
+  catch(e){ toast(e.message||'登录失败'); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent='🔓 登录'; } }
+}
+async function doAuthCreate(){
+  const name=(document.getElementById('agName')||{}).value||'';
+  const p1=(document.getElementById('agPass2')||{}).value||'';
+  const p2=(document.getElementById('agPass3')||{}).value||'';
+  const role=((document.getElementById('agRole')||{}).value)||'user';
+  if(p1!==p2){ toast('两次输入的口令不一致'); return; }
+  const btn=document.getElementById('agCreate');
+  if(btn){ btn.disabled=true; btn.textContent='创建中…'; }
+  const first=Authz.accounts().length===0;
+  try{
+    const inv=readDevInvite();
+    const acct=await createAccount({name:name,pass:p1,role:role,devPub:(inv&&inv.pub)||null});
+    await Authz.login(acct.uid,p1);
+    await afterLogin(first&&HAS_LEGACY);
+    toast('账号已创建：'+name);
+  }catch(e){ toast(e.message||'创建失败'); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent='创建并进入'; } }
+}
+/* 登录后的统一流程：解密装载 → 迁移旧数据 → 进应用 */
+async function afterLogin(migrate){
+  const acct=loadAcct(Authz.sess.uid);
+  const key=await crypto.subtle.importKey('raw',Authz.dekRaw,{name:'AES-GCM'},false,['encrypt','decrypt']);
+  await NS.hydrate(acct,key,Authz.sess.uid);
+  if(migrate) await migrateLegacy();
+  document.body.classList.remove('gate');
+  PAGE='flow';
+  applyTheme();
+  applyShared();
+  render();
+  applySyncAuto();
+  toast('已登录：'+Authz.sess.name+(Authz.sess.role==='developer'?'（开发者）':'（普通用户）'));
+}
+function enterLegacyMode(){
+  document.body.classList.remove('gate');
+  Authz.audit('允许','legacy-mode','','当前环境不支持加密，已降级为单机模式');
+  applyTheme(); render(); applySyncAuto();
+  toast('已降级为单机模式（无账号分级）');
+}
+/* 旧版本明文数据一次性迁入当前账号 */
+async function migrateLegacy(){
+  if(!HAS_LEGACY) return;
+  Object.assign(S,LEGACY_SNAP.flow||{});
+  S.f4=Object.assign(f4Empty(),S.f4||{});
+  CASES=LEGACY_SNAP.cases||[]; FAV=LEGACY_SNAP.fav||[]; CUSTOM=LEGACY_SNAP.custom||[];
+  RECORDS=LEGACY_SNAP.records||[]; LOGS=LEGACY_SNAP.logs||[];
+  ['ice_flow','ice_cases','ice_fav','ice_custom','ice_records','ice_logs'].forEach(k=>localStorage.removeItem(k));
+  NS_FIELDS.forEach(f=>NS.markDirty(f));
+  await NS.flushNow();
+}
+
+/* ---------- 账号页 ---------- */
+function permMatrixHTML(){
+  return `<table class="permtab"><thead><tr><th>数据范围</th><th>普通用户</th><th>开发者</th><th>强制手段</th></tr></thead>
+  <tbody>
+    <tr><td>本人账号数据</td><td>可读可写</td><td>可读可写</td><td>账号 DEK（AES-256-GCM）</td></tr>
+    <tr><td>他人账号数据</td><td>拒绝并审计</td><td>可读</td><td>开发者 RSA 私钥解开托管封装</td></tr>
+    <tr><td>篡改本机存储</td><td>解不开</td><td>—</td><td>AAD 绑定 uid+字段，认证标签校验失败</td></tr>
+    <tr><td>篡改角色字段</td><td>无效</td><td>—</td><td>能力由「密钥持有」决定，不由字段决定</td></tr>
+    <tr><td>密文搬到他人账号下</td><td>解不开</td><td>—</td><td>AAD 与 uid 绑定</td></tr>
+  </tbody></table>`;
+}
+function accountViewHTML(){
+  const s=Authz.sess;
+  if(!s) return `<div class="card"><h2>🔐 账号与权限</h2><p class="sub">请先登录。</p></div>`;
+  const reg=Authz.registry();
+  const isDev=s.role==='developer';
+  let h=`<div class="card">
+    <h2>🔐 当前账号</h2>
+    <div class="kvline"><b>名称：</b>${esc(s.name)}</div>
+    <div class="kvline"><b>身份：</b>${isDev?'开发者（可查看全部用户数据）':'普通用户（仅可查看本人数据）'}</div>
+    <div class="kvline"><b>账号 ID：</b><code>${esc(s.uid)}</code></div>
+    <div class="kvline"><b>开发者公钥指纹：</b>${esc(reg.devFp||'—')}</div>
+    <div class="btnrow">
+      <button class="btn ghost" id="acSwitch">🔄 切换 / 退出账号</button>
+      ${isDev?'<button class="btn" id="acAdmin">🛠️ 全局数据管理</button>':''}
+    </div>
+    <div class="note">🔒 你的业务数据以 AES-256-GCM 密文存放本机，密钥由口令派生；磁盘上没有明文，刷新页面需重新输入口令。</div>
+  </div>`;
+  h+=`<div class="card"><h2>🛡️ 权限规则</h2>${permMatrixHTML()}</div>`;
+  if(!isDev){
+    h+=`<div class="card"><h2>🤝 授权开发者托管我的数据（可选）</h2>
+      <p class="sub">生成「开发者托管包」：你的数据密文 + 一份用开发者公钥包裹的 DEK。开发者用私钥解开后即可查看你的数据；你也可以随时重新生成一份新包以覆盖旧授权。</p>
+      <div class="btnrow"><button class="btn" id="acHost">🔑 生成托管包</button></div>
+      <div id="acHostBox"></div>
+    </div>`;
+  }
+  return h;
+}
+function bindAccount(){
+  const sw=document.getElementById('acSwitch');
+  if(sw)sw.onclick=()=>{
+    if(!confirm('退出当前账号？\n未解锁的密钥将从内存清除，本机数据保留为密文。'))return;
+    Authz.logout(); PAGE='flow'; renderAuthGate();
+  };
+  const ad=document.getElementById('acAdmin'); if(ad)ad.onclick=()=>goPage('admin');
+  const hs=document.getElementById('acHost'); if(hs)hs.onclick=()=>doHostPackage();
+}
+async function doHostPackage(){
+  try{
+    const pkg=await buildHostPackage();
+    const reg=Authz.registry();
+    const env=await sealEnvelope(pkg,reg.devPub);
+    const text=envelopeToText(env);
+    const ep=reg.devEp||'';
+    const box=document.getElementById('acHostBox');
+    if(box){
+      box.innerHTML=`<div class="note">已生成托管包（密文 ${text.length} 字符）。把它发给开发者，或直接推送到开发者的收集端点。</div>
+        <textarea class="syncinput" id="acHostText" readonly style="min-height:90px;font-size:.7rem;margin-top:8px">${esc(text)}</textarea>
+        <div class="btnrow">
+          <button class="btn ghost" id="acHostCopy">复制托管包</button>
+          ${ep?'<button class="btn" id="acHostPush">推送到开发者端点</button>':''}
+        </div>
+        ${ep?'':'<div class="note">未获取到收集端点地址：请用开发者邀请链接打开本应用，或把上面的密文直接发给开发者导入。</div>'}`;
+      const cp=document.getElementById('acHostCopy'); if(cp)cp.onclick=()=>copyText(text);
+      const ps=document.getElementById('acHostPush');
+      if(ps)ps.onclick=async()=>{
+        ps.disabled=true;
+        try{ await SyncChannel.pushEnvelope(env,ep); toast('已推送到开发者收集端点 ✓'); }
+        catch(e){ toast('推送失败：'+(e.message||e)); }
+        finally{ ps.disabled=false; }
+      };
+    }
+    toast('托管包已生成 ✓');
+  }catch(e){ toast(e.message||'生成失败'); }
+}
+
+/* ---------- 开发者全局数据页 ---------- */
+function dataSummaryHTML(d,uid){
+  const recs=d.records||[], logs=d.logs||[], cases=d.cases||[];
+  let h=`<div class="dataview"><div class="kvmini">账号 ${esc(uid)} · 面谈记录 ${recs.length} 份 · 周记录 ${logs.length} 周 · 案主档案 ${cases.length} 份</div>`;
+  if(recs.length) h+=`<div class="dvrow"><b>面谈记录</b></div>`+recs.map(r=>`<div class="dvrow">· ${esc(r.clientName||'（未记名）')} · ${esc(r.date||'—')} · ${esc(r.purpose||'—')}</div>`).join('');
+  if(logs.length) h+=`<div class="dvrow"><b>周记录</b></div>`+logs.map(l=>`<div class="dvrow">· ${esc(l.weekNo||'周记录')} · ${esc(l.unit||'—')} · ${esc(l.studentName||'—')} · ${(l.rows||[]).length} 项</div>`).join('');
+  if(cases.length) h+=`<div class="dvrow"><b>案主档案</b></div>`+cases.map(c=>`<div class="dvrow">· ${esc(c.name||'（未记名）')} · ${esc(c.memo||'')}</div>`).join('');
+  h+='</div>';
+  return h;
+}
+function auditHTML(){
+  const list=Authz.auditList();
+  if(!list.length) return '<div class="empty"><span class="big">🧾</span>暂无审计记录</div>';
+  return list.slice(0,100).map(a=>`<div class="auditrow">
+    <span class="pill ${a.result==='拒绝'?'warn':'mute'}">${esc(a.result)}</span>
+    <span>${esc(a.cap)}</span><span>${esc(a.target||'—')}</span>
+    <span style="margin-left:auto">${esc(String(a.ts||'').slice(0,19).replace('T',' '))}</span></div>`).join('');
+}
+function adminViewHTML(){
+  if(!Authz.check('admin.view')){
+    return `<div class="card"><h2>🛡️ 无权访问</h2><p class="sub">此页面仅开发者可用，本次访问尝试已记入审计日志。</p></div>`;
+  }
+  const accs=Authz.accounts();
+  const hosted=Object.values(Authz.hosted||{});
+  let h=`<div class="card"><h2>🛠️ 全局数据管理（开发者）</h2>
+    <p class="sub">你可以查看本机注册的全部账号数据，以及已授权托管的外部用户数据。数据在本机以密文存放，你用开发者私钥解开托管封装后查看明文。</p>
+    <div class="btnrow">
+      <button class="btn ghost" id="adInvite">🔗 生成开发者邀请链接</button>
+      <button class="btn ghost" id="adImport">📥 导入用户数据包</button>
+    </div>
+    <input type="file" id="adFile" accept="application/json,.json" class="hidden" aria-hidden="true">
+    <div id="adInviteBox"></div>
+  </div>`;
+  h+=`<div class="card"><h2>👥 本机账号（${accs.length}）</h2>${accs.map(a=>`
+    <div class="inboxrow"><div class="ih"><b>${esc(a.name)}</b>
+      <span class="pill ${a.role==='developer'?'ok':'mute'}">${a.role==='developer'?'开发者':'普通用户'}</span>
+      <span class="pill mute">${esc(a.uid)}</span>
+      <button class="mini" data-adview="${esc(a.uid)}">查看数据</button></div>
+      <div id="adv_${esc(a.uid)}"></div></div>`).join('')||'<div class="empty">本机暂无账号</div>'}</div>`;
+  h+=`<div class="card"><h2>🌐 已托管的外部用户（${hosted.length}）</h2>${hosted.map(p=>`
+    <div class="inboxrow"><div class="ih"><b>${esc(p.name||p.uid)}</b><span class="pill mute">${esc(p.uid)}</span>
+      <button class="mini" data-adhview="${esc(p.uid)}">查看数据</button></div>
+      <div id="adh_${esc(p.uid)}"></div></div>`).join('')||'<div class="empty"><span class="big">🌐</span>还没有收到托管包<br>（用户在「账号与权限」页授权后推送，或在这里导入数据包文件）</div>'}</div>`;
+  h+=`<div class="card"><h2>🧾 权限审计日志</h2><div id="adAudit">${auditHTML()}</div>
+    <div class="note">审计只记录权限事件（谁、何时、想访问什么、是否放行），不包含任何案主业务数据。</div></div>`;
+  return h;
+}
+function bindAdmin(){
+  $$('[data-adview]').forEach(b=>b.onclick=async()=>{
+    const uid=b.dataset.adview;
+    const box=document.getElementById('adv_'+uid);
+    if(!box) return;
+    try{ const d=await decryptAccountData(uid); box.innerHTML=dataSummaryHTML(d,uid); }
+    catch(e){ box.innerHTML=`<div class="permrule no">${esc(e.message||'无法查看')}</div>`; }
+  });
+  $$('[data-adhview]').forEach(b=>b.onclick=async()=>{
+    const uid=b.dataset.adhview;
+    const pkg=(Authz.hosted||{})[uid];
+    const box=document.getElementById('adh_'+uid);
+    if(!box||!pkg) return;
+    try{ const d=await decryptHostedData(pkg); box.innerHTML=dataSummaryHTML(d,uid); }
+    catch(e){ box.innerHTML=`<div class="permrule no">${esc(e.message||'无法查看')}</div>`; }
+  });
+  const iv=document.getElementById('adInvite');
+  if(iv)iv.onclick=()=>{
+    const url=buildDevInvite();
+    const box=document.getElementById('adInviteBox');
+    if(!box) return;
+    box.innerHTML=`<div class="note">把下面的链接发给团队成员，他们用它创建普通账号；链接里只有<b>公钥</b>与通道地址，不含任何秘密。</div>
+      <input class="syncinput" id="adInviteURL" readonly value="${esc(url)}">
+      <div class="btnrow"><button class="btn ghost" id="adInviteCopy">复制链接</button></div>`;
+    const cp=document.getElementById('adInviteCopy'); if(cp)cp.onclick=()=>copyText(url);
+  };
+  const im=document.getElementById('adImport'); if(im)im.onclick=()=>{const f=document.getElementById('adFile'); if(f)f.click();};
+  const f=document.getElementById('adFile');
+  if(f)f.onchange=()=>{ if(f.files&&f.files[0]) importHostFile(f.files[0]); };
+}
+async function importHostFile(file){
+  try{
+    const txt=await file.text();
+    const d=JSON.parse(txt);
+    const pkg=(d&&d.kind==='authz-ns')?d:(d&&d.pkg&&d.pkg.kind==='authz-ns'?d.pkg:null);
+    if(!pkg) throw new Error('不是有效的用户数据包');
+    importHosted(pkg);
+    await NS.flushNow();
+    toast('已导入用户数据包 ✓ 可在下方查看');
+    render();
+  }catch(e){ toast('导入失败：'+(e.message||e)); }
+}
+App.register({ id:'account', title:'账号与权限', nav:false, render(){ return accountViewHTML(); }, bind(){ bindAccount(); } });
+App.register({ id:'admin', title:'全局数据', nav:false, render(){ return adminViewHTML(); }, bind(){ bindAdmin(); } });
+
 /* ============ 启动 ============ */
 $('#app').classList.add('show');
 injectManifest();
@@ -2822,11 +3602,22 @@ SUBMIT_P=readSubmitParams();
 if(SUBMIT_P){
   renderSubmitMode();
 }else{
-  applyShared();   // 若带 #f= 分享链接打开，先还原方案
   applyTheme();
-  render();
-  applySyncAuto();
+  if(LEGACY_MODE){
+    enterLegacyMode();                 /* 无 WebCrypto：降级单机模式（沿用旧版明文存储） */
+  }else{
+    applyDevInvite();                  /* 若带 #a= 开发者邀请，先登记开发者公钥 */
+    authUI.mode=Authz.accounts().length?'login':'pick';
+    renderAuthGate();                  /* 未登录：一律停在门禁页，不渲染任何业务视图 */
+  }
 }
+/* 同一标签页内粘贴提交链接 / 分享链接时即时响应（改 hash 不会自动重载页面） */
+window.addEventListener('hashchange',()=>{
+  const p=readSubmitParams();
+  if(p&&!SUBMIT_P){ SUBMIT_P=p; document.body.classList.remove('gate'); renderSubmitMode(); return; }
+  if(!p&&SUBMIT_P){ location.reload(); return; }
+  if(!p&&/#f=/.test(String(location.hash||''))&&Authz.ready()){ applyShared(); render(); }
+});
 </script>
 </body>
 </html>
