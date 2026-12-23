@@ -174,6 +174,13 @@ footer button .ico{font-size:1.15rem}
 .segbtns button{flex:1;border:1.5px solid var(--line);background:var(--card);border-radius:10px;padding:9px;font-size:.84rem;color:var(--ink)}
 .segbtns button.sel{border-color:var(--green);background:var(--chip-sel);color:var(--green-d);font-weight:700}
 .exp-note{font-size:.72rem;color:var(--gray);margin-top:8px}
+/* 4F 反思框架 */
+.f4box{border:1.5px solid var(--green-l);background:var(--note-bg);border-radius:12px;padding:11px 12px}
+.f4row+.f4row{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
+.f4lab{font-size:.78rem;font-weight:700;color:var(--green-d)}
+.f4q{font-size:.72rem;color:var(--gray);margin:2px 0 5px}
+.f4row textarea{min-height:52px;font-size:.84rem}
+.f4sum{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
 /* 打印 / PDF 专用容器 */
 #printDoc{display:none}
 @media print{
@@ -651,6 +658,47 @@ const PHRASES = [
 ];
 /* 话术分类顺序（§13） */
 const PH_CATS = ['破冰开口','倾听回应','沉默尴尬','情绪危机','边界保密','特殊人群','收尾回访','转介资源'];
+/* ============ 4F 反思框架（共享定义，§14 反思模块） ============
+   Facts 事实 / Feelings 感受 / Findings 发现 / Future 未来
+   用于「做完一件事之后的自我反思」：记录模块按每次面谈，日志模块按每周复盘 */
+const F4_DEF=[
+  {k:'facts',   n:'F1 Facts 事实',   q:'刚才发生了什么？哪个瞬间印象最深？', ph:'客观还原：时间、地点、关键对话与动作'},
+  {k:'feelings',n:'F2 Feelings 感受', q:'当时你什么心情？哪一下最触动你？',   ph:'工作员自己的情绪，以及被触动的瞬间'},
+  {k:'findings',n:'F3 Findings 发现', q:'学到了什么？和以前比有什么不同？',   ph:'新的认识、案主的优势与可迁移的经验'},
+  {k:'future',  n:'F4 Future 未来',   q:'下次遇到类似情况，你会怎么做？',     ph:'具体、可执行的下一步做法'}
+];
+const F4_KEYS=F4_DEF.map(x=>x.k);
+function f4Empty(){ const o={}; F4_KEYS.forEach(k=>o[k]=''); return o; }
+function f4Count(o){ return F4_KEYS.filter(k=>o&&String(o[k]||'').trim()).length; }
+/* 读取表单中的 4F 字段（限定容器，避免跨模块串值） */
+function f4Read(cid){
+  const o=f4Empty(), box=cid?document.getElementById(cid):null;
+  if(cid&&!box) return o;                 // 容器不存在时按空处理，避免跨模块串值
+  const els=box?box.querySelectorAll('[data-f4]'):$$('[data-f4]');
+  els.forEach(el=>{ o[el.dataset.f4]=el.value; });
+  return o;
+}
+/* 4F 填写区（记录模块 / 日志模块共用同一渲染） */
+function f4FieldsHTML(o,cid,idp){
+  const v=o||f4Empty();
+  return `<div class="f4box" id="${cid}">${F4_DEF.map(x=>`
+    <div class="f4row">
+      <div class="f4lab">${x.n}</div>
+      <div class="f4q">${x.q}</div>
+      <textarea id="${idp}_${x.k}" data-f4="${x.k}" placeholder="${esc(x.ph)}">${esc(v[x.k]||'')}</textarea>
+    </div>`).join('')}</div>`;
+}
+/* 4F 摘要（列表 / 卡片展示） */
+function f4SummaryHTML(o){
+  const n=f4Count(o); if(!n) return '';
+  return `<div class="f4sum"><div class="sec-title" style="margin-top:0">4F 反思框架（${n}/4）</div>`+
+    F4_DEF.filter(x=>String((o||{})[x.k]||'').trim())
+      .map(x=>`<div class="kvline"><b>${x.n}：</b>${esc(o[x.k])}</div>`).join('')+`</div>`;
+}
+/* 4F 导出条目（Word / PDF 通用） */
+function f4DocLines(o){
+  return F4_DEF.filter(x=>String((o||{})[x.k]||'').trim()).map(x=>[x.n+'｜'+x.q,String(o[x.k]).trim()]);
+}
 /* GAP：§10 回访间隔（每种类型默认值）。新增类型沿用节奏倍率定档。 */
 const GAP = {
   active:[3,5,'主动求助，进展快，间隔可短'],
@@ -705,8 +753,10 @@ const LS = {
 };
 const SET = Object.assign({dark:false, vib:true, snd:true, reduce:false, fs:1, anon:false}, LS.get('ice_settings',{}));
 const S = Object.assign({step:0, scene:'home', type:'introvert', tone:'t',
-  name:'', unit:'社区社工站', me:'张', gap:7, gapd:'', rate:'loose', memo:'', date:''},
+  name:'', unit:'社区社工站', me:'张', gap:7, gapd:'', rate:'loose', memo:'', date:'',
+  f4:f4Empty()},
   LS.get('ice_flow',{}));
+if(!S.f4) S.f4=f4Empty();
 let CASES = LS.get('ice_cases', []);          // 案主档案
 let FAV = LS.get('ice_fav', []);              // 收藏的标识
 let CUSTOM = LS.get('ice_custom', []);        // 自定义话术
@@ -955,6 +1005,9 @@ function step5(){
       <button class="btn" id="fin">完成并建档</button>
     </div>
     <div class="summary" id="sum"></div>
+    <div class="sec-title">谈完立刻复盘 · 4F 反思框架</div>
+    ${f4FieldsHTML(S.f4,'flowF4Box','sf4')}
+    <div class="note">💡 4F = Facts 事实 · Feelings 感受 · Findings 发现 · Future 未来。写完可直接「带入面谈记录 / 本周日志」。</div>
     <div class="btnrow" style="margin-top:10px">
       <button class="btn ghost" id="toRecord">📝 带入面谈记录</button>
       <button class="btn ghost" id="toLog">📆 带入本周日志</button>
@@ -993,6 +1046,7 @@ function bindCommon(){
     rt.innerHTML=`<b>这一级的意思是：</b>${r.g}`}
   $$('[data-r]').forEach(b=>b.onclick=()=>{S.rate=b.dataset.r;render()});
   const memo=$('#memo'); if(memo)memo.oninput=e=>S.memo=e.target.value;
+  $$('#flowF4Box [data-f4]').forEach(el=>el.oninput=()=>{ S.f4=f4Read('flowF4Box'); saveFlow(); });
   const gap=$('#gap'); if(gap)gap.oninput=e=>S.gap=+e.target.value||7;
   const date=$('#date'); if(date)date.oninput=e=>S.date=e.target.value;
   const ac=$('#addCal'); if(ac)ac.onclick=addToCalendar;
@@ -1128,6 +1182,7 @@ function phrasesViewHTML(){
     <div class="kv"><b>OARS 四件套</b>：开放式提问 · 肯定(Affirm) · 反映式倾听 · 摘要复述。</div>
     <div class="kv"><b>会谈三技巧</b>：支持性(专注/倾听/同理) · 引导性(开放式/澄清/对焦/摘要) · 影响性(提供信息/建议/自我披露)。</div>
     <div class="kv"><b>3F 倾听</b>：听事实(Fact) · 听感受(Feeling) · 听意图(Focus)。</div>
+    <div class="kv"><b>4F 反思</b>：Facts 事实 · Feelings 感受 · Findings 发现 · Future 未来 —— 每谈完一次就写 4 行，是最快的成长方式（记录/日志模块已内置）。</div>
     <div class="kv danger"><b>⚠ 保密例外（红线）</b>：当服务对象有自伤、伤人、或儿童/老人受虐待风险时，<b>必须打破保密</b>，立即联系家属、报警或送医，并报告机构。生命安全优先于隐私。</div>
     <div class="kv danger"><b>⚠ 危机第一原则</b>：先稳情绪、保安全，不评判不否定（"别瞎想"是大忌），必要时陪伴并转介专业机构 / 全国心理援助热线 12356。</div>
   </div>`;
@@ -1526,6 +1581,11 @@ App.register({
     b.push(Doc.kv('锚点 / 抗拒点',anon?'（已脱敏）':(S.memo||'—')));
     b.push(Doc.kv('建议回访间隔',g[0]+'–'+g[1]+' 天（已填 '+S.gap+' 天）'));
     b.push(Doc.kv('计划回访日期',S.date||'—'));
+    const f4=f4DocLines(S.f4);
+    if(f4.length){
+      b.push(Doc.h1('六、4F 反思框架 · 谈完立刻复盘'));
+      b.push(Doc.ul(f4.map(([k,v])=>k+'：'+v)));
+    }
     return b;
   }
 });
@@ -1542,8 +1602,12 @@ App.register({
     b.push(Doc.h2('专业速查 · 伦理红线'));
     b.push(Doc.ul(['OARS 四件套：开放式提问 · 肯定 · 反映式倾听 · 摘要复述',
       '会谈三技巧：支持性 · 引导性 · 影响性；3F 倾听：事实 / 感受 / 意图',
+      '4F 反思框架：Facts 事实 · Feelings 感受 · Findings 发现 · Future 未来',
       '保密例外：涉自伤、伤人、儿童或老人受虐待，必须打破保密并上报',
       '危机第一原则：先稳情绪保安全，不评判不否定，必要时转介（心理援助热线 12356）']));
+    b.push(Doc.h2('4F 反思框架 · 四个提问'));
+    b.push(Doc.table(['环节','提问','写法提示'],
+      F4_DEF.map(x=>[x.n,x.q,x.ph])));
     PH_CATS.forEach(cat=>{
       const list=PHRASES.filter(p=>p.cat===cat);
       if(!list.length)return;
@@ -1654,6 +1718,7 @@ function recDialogueRows(){
 function syncRecForm(){
   if(!recUI.form)return;
   $$('[data-rec]').forEach(el=>recUI.form[el.dataset.rec]=el.value);
+  recUI.form.f4=f4Read('recF4Box');
   $$('[data-drow]').forEach(row=>{
     const i=+row.dataset.drow;
     if(!recUI.dialog[i])recUI.dialog[i]={};
@@ -1664,7 +1729,7 @@ function recordsViewHTML(){
   let h=`<div class="card"><h2>📝 个案面谈记录</h2>
     <p class="sub">对齐实习作业模板（二）个案面谈记录 · 共 ${RECORDS.length} 份 · 仅本机存储</p>
     <div class="btnrow"><button class="btn" id="recNew">＋ 新建面谈记录</button></div>
-    <div class="note">💡 可从「流程」完成后一键带入，或在此独立填写。记录与 Word/PDF 导出模块解耦。</div></div>`;
+    <div class="note">💡 可从「流程」完成后一键带入，或在此独立填写。每条记录内置 <b>4F 反思框架</b>（事实·感受·发现·未来），与 Word/PDF 导出模块解耦。</div></div>`;
   if(recUI.form){
     const f=recUI.form;
     h+=`<div class="card"><h2>${f.id?'✏️ 编辑':'＋ 新建'}面谈记录</h2>
@@ -1676,6 +1741,8 @@ function recordsViewHTML(){
       <button class="mini ok" id="recAddRow" style="margin-top:4px">＋ 添加一行对话</button>
       <div class="sec-title">评估与反思</div>
       ${REC_FIELDS.slice(10).map(x=>recInput(x,f[x.k])).join('')}
+      <div class="sec-title">4F 反思框架 · 面谈后立刻复盘</div>
+      ${f4FieldsHTML(f.f4,'recF4Box','r4f')}
       <div class="form-actions"><button class="btn ghost" id="recCancel">取消</button><button class="btn" id="recSave">保存记录</button></div>
     </div>`;
   }
@@ -1685,7 +1752,7 @@ function recordsViewHTML(){
     const dlg=(r.dialogue||[]).map(d=>`<div class="dlg ${d.role==='案主'?'client':''}"><div class="who">${esc(d.role||'工作员')}</div>${esc(d.say||'')}${d.feel?`<div style="font-size:.76rem;color:var(--gray);margin-top:3px">🧠 ${esc(d.feel)}</div>`:''}</div>`).join('');
     const secs=REC_FIELDS.filter(f=>f.area&&r[f.k]).map(f=>`<div class="kvline"><b>${f.l}：</b>${esc(r[f.k])}</div>`).join('');
     h+=`<div class="rec-card ${op?'open':''}" data-recopen="${r.id}">
-      <div class="rh" data-recToggle="${r.id}"><div>
+      <div class="rh" data-rec-toggle="${r.id}"><div>
         <div class="rt">${esc(r.clientName||'（未记名）')} <span class="tag">${esc(r.sessionNo||'面谈')}</span></div>
         <div class="rm">${esc(r.date||'—')} ${esc(r.time||'')} · ${esc(r.place||'—')} · 工作员 ${esc(r.worker||S.me||'—')}</div>
       </div><span class="arr" style="margin-left:auto">▾</span></div>
@@ -1693,10 +1760,11 @@ function recordsViewHTML(){
         <div class="kvline"><b>面谈目的：</b>${esc(r.purpose||'—')}</div>
         ${dlg||'<div class="kvline" style="color:var(--gray)">（无对话记录）</div>'}
         ${secs}
+        ${f4SummaryHTML(r.f4)}
         <div class="acts" style="margin-top:10px">
-          <button class="mini" data-recEdit="${r.id}">✏️ 编辑</button>
-          <button class="mini" data-recDoc="${r.id}">📄 导出本条</button>
-          <button class="mini danger" data-recDel="${r.id}">🗑️ 删除</button>
+          <button class="mini" data-rec-edit="${r.id}">✏️ 编辑</button>
+          <button class="mini" data-rec-doc="${r.id}">📄 导出本条</button>
+          <button class="mini danger" data-rec-del="${r.id}">🗑️ 删除</button>
         </div>
       </div></div>`;
   });
@@ -1715,17 +1783,18 @@ function bindRecords(){
     else { f.id='rec'+Date.now(); f.createdAt=f.updatedAt; RECORDS.unshift(f); }
     saveRecords(); recUI.form=null; render(); toast('面谈记录已保存 ✓');
   };
-  $$('[data-recToggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.recToggle;recUI.open[id]=!recUI.open[id];render();});
+  $$('[data-rec-toggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.recToggle;recUI.open[id]=!recUI.open[id];render();});
   $$('[data-delrow]').forEach(b=>b.onclick=()=>{syncRecForm();recUI.dialog.splice(+b.dataset.delrow,1);render();});
-  $$('[data-recEdit]').forEach(b=>b.onclick=()=>{
+  $$('[data-rec-edit]').forEach(b=>b.onclick=()=>{
     const r=RECORDS.find(x=>x.id===b.dataset.recEdit); if(!r)return;
-    recUI.form=Object.assign({},r); recUI.dialog=(r.dialogue||[]).map(d=>Object.assign({},d)); render();
+    recUI.form=Object.assign({},r,{f4:Object.assign(f4Empty(),r.f4||{})});
+    recUI.dialog=(r.dialogue||[]).map(d=>Object.assign({},d)); render();
   });
-  $$('[data-recDel]').forEach(b=>b.onclick=()=>{
+  $$('[data-rec-del]').forEach(b=>b.onclick=()=>{
     if(!confirm('确定删除这条面谈记录？'))return;
     RECORDS=RECORDS.filter(x=>x.id!==b.dataset.recDel); saveRecords(); render(); toast('已删除');
   });
-  $$('[data-recDoc]').forEach(b=>b.onclick=()=>exportSingle('records',b.dataset.recDoc));
+  $$('[data-rec-doc]').forEach(b=>b.onclick=()=>exportSingle('records',b.dataset.recDoc));
 }
 App.register({
   id:'records', title:'记录', nav:true,
@@ -1733,9 +1802,10 @@ App.register({
   api:{ fromFlow(){
     recUI.form={ id:null, clientName:S.name||'', date:new Date().toISOString().slice(0,10),
       time:'', place:SCENES.find(x=>x.id===S.scene).n, sessionNo:'第 1 次', worker:S.me||'',
-      unit:S.unit||'', purpose:'', dialogue:[{role:'工作员',say:'',feel:''}] };
+      unit:S.unit||'', purpose:'', dialogue:[{role:'工作员',say:'',feel:''}],
+      f4:Object.assign(f4Empty(),S.f4||{}) };
     recUI.dialog=recUI.form.dialogue.map(d=>Object.assign({},d));
-    goPage('records'); toast('已从破冰流程带入，请补全面谈内容');
+    goPage('records'); toast('已从破冰流程带入（含 4F 反思），请补全面谈内容');
   }},
   getDocument(anon){
     const b=[Doc.title('社工破冰器 · 个案面谈记录'),Doc.p('共 '+RECORDS.length+' 份 · 对齐实习作业模板（二）')];
@@ -1756,6 +1826,11 @@ App.register({
        ['工作员对案主的观察','observation'],['案主的强处（优点）分析','strengths'],
        ['专业态度、理论及技巧的运用','theorySkills'],['进一步评估与跟进计划','nextPlan'],
        ['导师意见','supervisorOpinion']].forEach(([l,k])=>{ if(r[k])b.push(Doc.kv(l,r[k])); });
+      const f4=f4DocLines(r.f4);
+      if(f4.length){
+        b.push(Doc.h2('4F 反思框架'));
+        b.push(Doc.ul(f4.map(([k,v])=>k+'：'+v)));
+      }
     });
     return b;
   }
@@ -1787,6 +1862,7 @@ function logRowsHTML(){
 function syncLogForm(){
   if(!logUI.form)return;
   $$('[data-log]').forEach(el=>logUI.form[el.dataset.log]=el.value);
+  logUI.form.f4=f4Read('logF4Box');
   $$('[data-lrow]').forEach(row=>{
     const i=+row.dataset.lrow; if(!logUI.rows[i])logUI.rows[i]={};
     row.querySelectorAll('[data-l]').forEach(el=>logUI.rows[i][el.dataset.l]=el.value);
@@ -1796,7 +1872,7 @@ function logsViewHTML(){
   let h=`<div class="card"><h2>📆 每周实习工作记录表</h2>
     <p class="sub">对齐实习作业模板（一）· 共 ${LOGS.length} 周 · 仅本机存储</p>
     <div class="btnrow"><button class="btn" id="logNew">＋ 新建周记录</button></div>
-    <div class="note">💡 每条含「时间 / 工作性质 / 工作内容 / 反思感想 / 跟进备注」，可直接导出 Word 或直接打印为 PDF 提交。</div></div>`;
+    <div class="note">💡 每条含「时间 / 工作性质 / 工作内容 / 反思感想 / 跟进备注」，末尾附 <b>4F 反思框架</b>（每周复盘），可直接导出 Word 或直接打印为 PDF 提交。</div></div>`;
   if(logUI.form){
     const f=logUI.form;
     h+=`<div class="card"><h2>${f.id?'✏️ 编辑':'＋ 新建'}周记录</h2>
@@ -1811,6 +1887,8 @@ function logsViewHTML(){
       <div class="sec-title">工作内容明细</div>
       <div id="logRows">${logRowsHTML()}</div>
       <button class="mini ok" id="logAddRow" style="margin-top:4px">＋ 添加一条工作记录</button>
+      <div class="sec-title">4F 反思框架 · 本周复盘</div>
+      ${f4FieldsHTML(f.f4,'logF4Box','l4f')}
       <div class="form-actions"><button class="btn ghost" id="logCancel">取消</button><button class="btn" id="logSave">保存周记录</button></div>
     </div>`;
   }
@@ -1819,16 +1897,17 @@ function logsViewHTML(){
     const op=logUI.open[l.id];
     const rows=(l.rows||[]).map(r=>`<tr><td>${esc(r.time||'—')}</td><td>${esc(r.nature||'—')}</td><td>${esc(r.content||'—')}</td><td>${esc(r.reflection||'—')}</td><td>${esc(r.followup||'—')}</td></tr>`).join('');
     h+=`<div class="rec-card ${op?'open':''}" data-logopen="${l.id}">
-      <div class="rh" data-logToggle="${l.id}"><div>
+      <div class="rh" data-log-toggle="${l.id}"><div>
         <div class="rt">${esc(l.weekNo||'周记录')} <span class="tag">${(l.rows||[]).length} 项</span></div>
         <div class="rm">${esc(l.unit||'—')} · ${esc(l.studentName||'—')} · 共 ${esc(l.totalHours||'—')} 小时</div>
       </div><span class="arr" style="margin-left:auto">▾</span></div>
       <div class="rbody">
         <div class="tblwrap" style="overflow-x:auto"><table class="tbl"><thead><tr><th>时间</th><th>工作性质</th><th>工作内容</th><th>反思/感想</th><th>跟进/备注</th></tr></thead><tbody>${rows||'<tr><td colspan="5">（无明细）</td></tr>'}</tbody></table></div>
+        ${f4SummaryHTML(l.f4)}
         <div class="acts" style="margin-top:10px">
-          <button class="mini" data-logEdit="${l.id}">✏️ 编辑</button>
-          <button class="mini" data-logDoc="${l.id}">📄 导出本条</button>
-          <button class="mini danger" data-logDel="${l.id}">🗑️ 删除</button>
+          <button class="mini" data-log-edit="${l.id}">✏️ 编辑</button>
+          <button class="mini" data-log-doc="${l.id}">📄 导出本条</button>
+          <button class="mini danger" data-log-del="${l.id}">🗑️ 删除</button>
         </div>
       </div></div>`;
   });
@@ -1847,27 +1926,29 @@ function bindLogs(){
     else{f.id='log'+Date.now();f.createdAt=f.updatedAt;LOGS.unshift(f);}
     saveLogs(); logUI.form=null; render(); toast('周记录已保存 ✓');
   };
-  $$('[data-logToggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.logToggle;logUI.open[id]=!logUI.open[id];render();});
+  $$('[data-log-toggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.logToggle;logUI.open[id]=!logUI.open[id];render();});
   $$('[data-ldelrow]').forEach(b=>b.onclick=()=>{syncLogForm();logUI.rows.splice(+b.dataset.ldelrow,1);render();});
-  $$('[data-logEdit]').forEach(b=>b.onclick=()=>{
+  $$('[data-log-edit]').forEach(b=>b.onclick=()=>{
     const l=LOGS.find(x=>x.id===b.dataset.logEdit); if(!l)return;
-    logUI.form=Object.assign({},l); logUI.rows=(l.rows||[]).map(r=>Object.assign({},r)); render();
+    logUI.form=Object.assign({},l,{f4:Object.assign(f4Empty(),l.f4||{})});
+    logUI.rows=(l.rows||[]).map(r=>Object.assign({},r)); render();
   });
-  $$('[data-logDel]').forEach(b=>b.onclick=()=>{
+  $$('[data-log-del]').forEach(b=>b.onclick=()=>{
     if(!confirm('确定删除这条周记录？'))return;
     LOGS=LOGS.filter(x=>x.id!==b.dataset.logDel); saveLogs(); render(); toast('已删除');
   });
-  $$('[data-logDoc]').forEach(b=>b.onclick=()=>exportSingle('logs',b.dataset.logDoc));
+  $$('[data-log-doc]').forEach(b=>b.onclick=()=>exportSingle('logs',b.dataset.logDoc));
 }
 App.register({
   id:'logs', title:'日志', nav:true,
   render(){ return logsViewHTML(); }, bind(){ bindLogs(); },
   api:{ fromFlow(){
-    logUI.form={ id:null, studentName:S.me||'', unit:S.unit||'', weekNo:'', totalHours:'' };
+    logUI.form={ id:null, studentName:S.me||'', unit:S.unit||'', weekNo:'', totalHours:'',
+      f4:Object.assign(f4Empty(),S.f4||{}) };
     logUI.rows=[{time:new Date().toISOString().slice(0,10),nature:S.scene==='phone'?'面谈':'探访',
       content:SCENES.find(x=>x.id===S.scene).n+' · '+typeOf(S.type).n+' · 破冰评级：'+RATE.find(r=>r.k===S.rate).n,
       reflection:'',followup:S.memo||''}];
-    goPage('logs'); toast('已从破冰流程带入，请补全反思与跟进');
+    goPage('logs'); toast('已从破冰流程带入（含 4F 反思），请补全反思与跟进');
   }},
   getDocument(anon){
     const b=[Doc.title('社工破冰器 · 每周实习工作记录表'),Doc.p('共 '+LOGS.length+' 周 · 对齐实习作业模板（一）')];
@@ -1882,6 +1963,11 @@ App.register({
       b.push(Doc.kv('实习周数 / 总时数',(l.weekNo||'—')+' / 共 '+(l.totalHours||'—')+' 小时'));
       b.push(Doc.table(['时间','工作性质','工作内容','反思 / 感想','跟进 / 备注'],
         (l.rows||[]).map(r=>[r.time||'—',r.nature||'—',r.content||'—',r.reflection||'—',r.followup||'—'])));
+      const f4=f4DocLines(l.f4);
+      if(f4.length){
+        b.push(Doc.h2('4F 反思框架 · 本周复盘'));
+        b.push(Doc.ul(f4.map(([k,v])=>k+'：'+v)));
+      }
     });
     return b;
   }
@@ -1955,7 +2041,10 @@ const ExportEngine=(()=>{
     const rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
-    return zip([{name:'[Content_Types].xml',data:contentTypes},{name:'_rels/.rels',data:rels},{name:'word/document.xml',data:documentXml}]);
+    const docRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+    return zip([{name:'[Content_Types].xml',data:contentTypes},{name:'_rels/.rels',data:rels},
+      {name:'word/_rels/document.xml.rels',data:docRels},{name:'word/document.xml',data:documentXml}]);
   }
   function blocksToHtml(blocks){
     const he=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -2049,6 +2138,8 @@ function exportSingle(moduleId,itemId){
     blocks.push(Doc.h2('过程'));
     blocks.push(Doc.table(['面谈人物','对话内容','工作员感受 / 介入技巧'],(r.dialogue||[]).length?r.dialogue.map(d=>[d.role||'—',d.say||'—',d.feel||'—']):[['—','（无）','—']]));
     REC_FIELDS.slice(10).forEach(f=>{if(r[f.k])blocks.push(Doc.kv(f.l,r[f.k]));});
+    const rf4=f4DocLines(r.f4);
+    if(rf4.length){ blocks.push(Doc.h2('4F 反思框架')); blocks.push(Doc.ul(rf4.map(([k,v])=>k+'：'+v))); }
   }else{
     const l=LOGS.find(x=>x.id===itemId); if(!l)return;
     blocks=m.getDocument(SET.anon).slice(0,2);
@@ -2059,6 +2150,8 @@ function exportSingle(moduleId,itemId){
     blocks.push(Doc.kv('实习单位',l.unit||'—'));
     blocks.push(Doc.kv('实习周数 / 总时数',(l.weekNo||'—')+' / 共 '+(l.totalHours||'—')+' 小时'));
     blocks.push(Doc.table(['时间','工作性质','工作内容','反思 / 感想','跟进 / 备注'],(l.rows||[]).map(r=>[r.time||'—',r.nature||'—',r.content||'—',r.reflection||'—',r.followup||'—'])));
+    const lf4=f4DocLines(l.f4);
+    if(lf4.length){ blocks.push(Doc.h2('4F 反思框架 · 本周复盘')); blocks.push(Doc.ul(lf4.map(([k,v])=>k+'：'+v))); }
   }
   ExportEngine.download(ExportEngine.toDocx(blocks,'导出'),'社工破冰器_'+(moduleId==='records'?'面谈记录':'周记录')+'_'+new Date().toISOString().slice(0,10)+'.docx');
   toast('已生成 Word (.docx) ✓');
