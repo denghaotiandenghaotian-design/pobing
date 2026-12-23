@@ -141,6 +141,56 @@ textarea{min-height:70px;resize:vertical}
 .summary .line{font-size:.88rem;margin-bottom:6px}
 .summary .line b{color:var(--green-d)}
 .kbd{display:inline-block;background:var(--note-bg);border-radius:6px;padding:0 6px;font-size:.78rem;color:var(--gray)}
+/* ===================== 记录 / 日志 / 导出 ===================== */
+footer button{padding:10px 0 11px;font-size:.72rem}
+footer button .ico{font-size:1.15rem}
+.sec-title{font-size:.82rem;color:var(--green-d);font-weight:700;margin:16px 0 8px;padding-left:8px;border-left:3px solid var(--green)}
+.sec-title:first-child{margin-top:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid2 .field{margin-bottom:0}
+.form-actions{display:flex;gap:8px;margin-top:14px}
+.rec-card{border:1.5px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:10px;background:var(--card);transition:background var(--t)}
+.rec-card .rh{display:flex;align-items:center;gap:8px;cursor:pointer}
+.rec-card .rt{font-weight:700;font-size:.92rem}
+.rec-card .rm{font-size:.72rem;color:var(--gray);margin-top:2px}
+.rec-card .rbody{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px;display:none}
+.rec-card.open .rbody{display:block;animation:cardIn .25s ease}
+.kvline{font-size:.82rem;margin-bottom:6px;line-height:1.5}
+.kvline b{color:var(--green-d)}
+.dlg{background:var(--note-bg);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:.84rem}
+.dlg .who{font-size:.72rem;font-weight:700;color:var(--green);margin-bottom:2px}
+.dlg.client .who{color:var(--orange)}
+.dlg.client{background:var(--opt-sel)}
+.tbl{width:100%;border-collapse:collapse;font-size:.8rem;margin:8px 0}
+.tbl th,.tbl td{border:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+.tbl th{background:var(--chip-sel);color:var(--green-d);font-weight:700}
+.entry{border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:.82rem}
+.entry .eh{display:flex;gap:6px;align-items:center;margin-bottom:5px}
+.entry .eh .tag{margin-left:auto}
+.modpick{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}
+.modpick input{width:18px;height:18px;accent-color:var(--green);flex:0 0 auto}
+.modpick .cnt{margin-left:auto;font-size:.72rem;color:var(--gray)}
+.segbtns{display:flex;gap:8px;margin:8px 0 12px}
+.segbtns button{flex:1;border:1.5px solid var(--line);background:var(--card);border-radius:10px;padding:9px;font-size:.84rem;color:var(--ink)}
+.segbtns button.sel{border-color:var(--green);background:var(--chip-sel);color:var(--green-d);font-weight:700}
+.exp-note{font-size:.72rem;color:var(--gray);margin-top:8px}
+/* 打印 / PDF 专用容器 */
+#printDoc{display:none}
+@media print{
+  @page{size:A4;margin:18mm 16mm}
+  html,body{background:#fff!important;color:#000!important;font-size:11pt!important;padding:0!important}
+  #app,.drawer,.overlay,.modal,.toast,footer,header,.stepper{display:none!important}
+  #printDoc{display:block!important;font-family:"SimSun","宋体",serif;color:#000;line-height:1.7}
+  #printDoc h1{font-size:20pt;text-align:center;margin:0 0 16pt}
+  #printDoc h2{font-size:14pt;border-bottom:1px solid #333;padding-bottom:4pt;margin:18pt 0 8pt}
+  #printDoc h3{font-size:12pt;margin:12pt 0 6pt}
+  #printDoc p{margin:5pt 0}
+  #printDoc table{width:100%;border-collapse:collapse;margin:8pt 0;font-size:10pt}
+  #printDoc th,#printDoc td{border:1px solid #444;padding:5pt 6pt;text-align:left;vertical-align:top}
+  #printDoc th{background:#eef4f2}
+  #printDoc .pb{page-break-before:always}
+  #printDoc ul{margin:4pt 0 4pt 18pt}
+}
 footer{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);
   display:flex;padding-bottom:var(--safe);transition:background var(--t) ease}
 footer button{flex:1;padding:11px 0 12px;font-size:.8rem;color:var(--gray);background:var(--card);
@@ -262,10 +312,12 @@ html.reduce *{animation-duration:.001ms!important;transition-duration:.001ms!imp
 <main id="view" aria-live="polite"></main>
 
 <footer>
-  <button data-page="flow" class="on"><span class="ico">🧊</span>破冰流程</button>
-  <button data-page="phrases"><span class="ico">💬</span>话术库</button>
+  <button data-page="flow" class="on"><span class="ico">🧊</span>流程</button>
+  <button data-page="phrases"><span class="ico">💬</span>话术</button>
+  <button data-page="records"><span class="ico">📝</span>记录</button>
+  <button data-page="logs"><span class="ico">📆</span>日志</button>
   <button data-page="cases"><span class="ico">📁</span>档案</button>
-  <button data-page="install"><span class="ico">📲</span>装到手机</button>
+  <button data-page="install"><span class="ico">📲</span>安装</button>
 </footer>
 </div>
 
@@ -322,6 +374,9 @@ html.reduce *{animation-duration:.001ms!important;transition-duration:.001ms!imp
   <button class="btn ghost danger" id="btnClear" style="color:var(--red);border-color:var(--red)">🗑️ 一键清空全部数据</button>
   <div class="note">所有数据仅存于本机浏览器。导出文件请妥善保存在本地或云盘，换设备或清缓存后可用「导入」恢复，避免丢失案主档案与历史。</div>
 
+  <div class="setgroup">一键导出（Word / PDF）</div>
+  <button class="btn orange" id="btnExportDoc">📄 导出文档（选模块 / 完整文档）</button>
+
   <div class="setgroup">分享 / 部署（做成可分享的网站）</div>
   <button class="btn" id="btnShare">🔗 复制分享链接（当前方案）</button>
   <button class="btn ghost" id="btnDlSite">⬇️ 下载单文件网页（可发送 / 托管）</button>
@@ -345,8 +400,28 @@ html.reduce *{animation-duration:.001ms!important;transition-duration:.001ms!imp
   </div>
 </div>
 
+<!-- 一键导出弹窗 -->
+<div class="modal" id="exportModal" role="dialog" aria-label="导出文档" aria-modal="true">
+  <h3>📄 一键导出 Word / PDF</h3>
+  <div class="segbtns" id="expScope">
+    <button data-scope="all" class="sel">完整文档（全部模块）</button>
+    <button data-scope="pick">仅选指定模块</button>
+  </div>
+  <div id="modPicks" class="hidden"></div>
+  <div class="segbtns" id="expFmt">
+    <button data-fmt="docx" class="sel">Word (.docx)</button>
+    <button data-fmt="pdf">PDF（打印另存为）</button>
+  </div>
+  <div class="btnrow">
+    <button class="btn ghost" id="expCancel">取消</button>
+    <button class="btn" id="expGo">⬇️ 一键导出</button>
+  </div>
+  <div class="exp-note">Word 为原生 .docx（离线生成、可编辑）；PDF 通过系统打印「另存为 PDF」，中文完美保真、无需联网。导出内容遵循脱敏设置。</div>
+</div>
+
 <div class="overlay" id="overlay"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="printDoc" aria-hidden="true"></div>
 
 <script>
 "use strict";
@@ -635,12 +710,16 @@ const S = Object.assign({step:0, scene:'home', type:'introvert', tone:'t',
 let CASES = LS.get('ice_cases', []);          // 案主档案
 let FAV = LS.get('ice_fav', []);              // 收藏的标识
 let CUSTOM = LS.get('ice_custom', []);        // 自定义话术
+let RECORDS = LS.get('ice_records', []);      // 个案面谈记录（模块）
+let LOGS = LS.get('ice_logs', []);            // 每周实习工作记录（模块）
 
 function saveSettings(){ LS.set('ice_settings',SET); }
 function saveFlow(){ LS.set('ice_flow',S); }
 function saveCases(){ LS.set('ice_cases',CASES); }
 function saveFav(){ LS.set('ice_fav',FAV); }
 function saveCustom(){ LS.set('ice_custom',CUSTOM); }
+function saveRecords(){ LS.set('ice_records',RECORDS); }
+function saveLogs(){ LS.set('ice_logs',LOGS); }
 
 /* ============ 主题 & 无障碍 ============ */
 function applyTheme(){
@@ -710,21 +789,32 @@ function headerTag(){
   const t=TYPES.find(x=>x.id===S.type);
   $('#hdrTag').textContent=(t.slow?'I 型慢节奏':'标准节奏')+' · '+SCENES.find(x=>x.id===S.scene).n;
 }
+
+/* ==================== 模块总线：统一接口、解耦 ====================
+   每个模块注册 { id, title, nav?, render(), bind?(), getDocument(): DocBlock[], api? }
+   render() 通过注册表派发；导出器只消费 getDocument() 的规范文档节点，不感知模块内部实现。 */
+const App = {
+  modules: Object.create(null), order: [],
+  register(m){ this.modules[m.id]=m; if(!this.order.includes(m.id))this.order.push(m.id); return m; },
+  get(id){ return this.modules[id]; },
+  all(){ return this.order.map(id=>this.modules[id]); },
+  navIds(){ return this.all().filter(m=>m.nav).map(m=>m.id); },
+  documentOf(id,anon){ const m=this.modules[id]; return m&&m.getDocument?m.getDocument(anon):[]; },
+  fullDocument(anon){ return this.navIds().flatMap(id=>this.documentOf(id,anon)); }
+};
+/* 规范文档节点构造器：Word / PDF 导出器共同消费的中间表示（AST） */
+const Doc = {
+  title:v=>({t:'title',v}), h1:v=>({t:'h1',v}), h2:v=>({t:'h2',v}), h3:v=>({t:'h3',v}),
+  p:v=>({t:'p',v}), kv:(k,v)=>({t:'kv',k,v}), ul:v=>({t:'ul',v}),
+  table:(h,r)=>({t:'table',h,r}), page:()=>({t:'page'})
+};
 function render(){
   if(tm){ clearInterval(tm); tm=null; }   // 切换视图时停止计时，避免操作已移除节点
   stepper(); headerTag();
+  const mod=App.get(PAGE);
   const v=$('#view');
-  if(PAGE==='flow'){
-    if(S.step===0) v.innerHTML=step0();
-    else if(S.step===1) v.innerHTML=step1();
-    else if(S.step===2) v.innerHTML=step2();
-    else if(S.step===3) v.innerHTML=step3();
-    else if(S.step===4) v.innerHTML=step4();
-    else v.innerHTML=step5();
-  } else if(PAGE==='phrases') v.innerHTML=phrasesViewHTML();
-  else if(PAGE==='cases') v.innerHTML=casesViewHTML();
-  else if(PAGE==='install') v.innerHTML=installViewHTML();
-  bindCommon();
+  v.innerHTML = mod ? mod.render() : '';
+  if(mod&&mod.bind) mod.bind();
   $$('footer button').forEach(b=>b.classList.toggle('on', b.dataset.page===PAGE));
   animateView();
 }
@@ -865,6 +955,10 @@ function step5(){
       <button class="btn" id="fin">完成并建档</button>
     </div>
     <div class="summary" id="sum"></div>
+    <div class="btnrow" style="margin-top:10px">
+      <button class="btn ghost" id="toRecord">📝 带入面谈记录</button>
+      <button class="btn ghost" id="toLog">📆 带入本周日志</button>
+    </div>
   </div>`+navBtns();
 }
 function nextBtn(t){return `<div class="btnrow"><button class="btn" id="nxt">${t} →</button></div>`}
@@ -903,6 +997,9 @@ function bindCommon(){
   const date=$('#date'); if(date)date.oninput=e=>S.date=e.target.value;
   const ac=$('#addCal'); if(ac)ac.onclick=addToCalendar;
   const fin=$('#fin'); if(fin)fin.onclick=finish;
+  const tr=$('#toRecord'), tl=$('#toLog');
+  if(tr)tr.onclick=()=>App.get('records').api.fromFlow();
+  if(tl)tl.onclick=()=>App.get('logs').api.fromFlow();
   timerBind(); summary();
 }
 function store(k,v){ S[k]=v; saveFlow(); }
@@ -1205,9 +1302,12 @@ function exportData(){
   const cases = SET.anon ? CASES.map(c=>({
     ...c, name:'案主(已脱敏)', memo:'（已脱敏）', privacy:'deidentified'
   })) : CASES;
-  const payload={ app:'社工破冰器', ver:1, model:'IcebreakingCase',
-    exportedAt:new Date().toISOString(), anonymized:!!SET.anon,
-    settings:SET, flow:SET.anon?stripIdentifiable(S):S, cases, fav:FAV, custom:CUSTOM };
+  const anon=!!SET.anon;
+  const recs=anon?RECORDS.map(r=>({...r,clientName:'（已脱敏）',purpose:'（已脱敏）',dialogue:(r.dialogue||[]).map(d=>({...d,say:'（已脱敏）'}))})):RECORDS;
+  const logs=anon?LOGS.map(l=>({...l,studentName:'（已脱敏）',studentId:'（已脱敏）'})):LOGS;
+  const payload={ app:'社工破冰器', ver:2, model:'IcebreakingCase',
+    exportedAt:new Date().toISOString(), anonymized:anon,
+    settings:SET, flow:anon?stripIdentifiable(S):S, cases, fav:FAV, custom:CUSTOM, records:recs, logs };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -1293,7 +1393,9 @@ function importData(file){
       if(Array.isArray(d.cases))CASES=d.cases;
       if(Array.isArray(d.fav))FAV=d.fav;
       if(Array.isArray(d.custom))CUSTOM=d.custom;
-      saveSettings(); saveFlow(); saveCases(); saveFav(); saveCustom();
+      if(Array.isArray(d.records))RECORDS=d.records;
+      if(Array.isArray(d.logs))LOGS=d.logs;
+      saveSettings(); saveFlow(); saveCases(); saveFav(); saveCustom(); saveRecords(); saveLogs();
       applyTheme(); render(); closeDrawer();
       toast('已从备份恢复 ✓');
     }catch(e){ toast('文件无法识别，恢复失败'); }
@@ -1302,8 +1404,8 @@ function importData(file){
 }
 function clearAll(){
   if(!confirm('确定清空全部本地数据？\n包括案主档案、收藏、自定义话术与所有设置。\n建议先「导出/备份」。此操作不可恢复。')) return;
-  ['ice_settings','ice_flow','ice_cases','ice_fav','ice_custom'].forEach(k=>localStorage.removeItem(k));
-  CASES=[]; FAV=[]; CUSTOM=[];
+  ['ice_settings','ice_flow','ice_cases','ice_fav','ice_custom','ice_records','ice_logs'].forEach(k=>localStorage.removeItem(k));
+  CASES=[]; FAV=[]; CUSTOM=[]; RECORDS=[]; LOGS=[];
   Object.assign(SET,{dark:false,vib:true,snd:true,reduce:false,fs:1});
   Object.assign(S,{step:0,scene:'home',type:'introvert',tone:'t',name:'',unit:'社区社工站',me:'张',gap:7,gapd:'',rate:'loose',memo:'',date:''});
   applyTheme(); render(); closeDrawer();
@@ -1322,6 +1424,11 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#btnClear')){ clearAll(); return; }
   if(e.target.closest('#btnShare')){ copyShareLink(); return; }
   if(e.target.closest('#btnDlSite')){ downloadSite(); return; }
+  if(e.target.closest('#btnExportDoc')){ closeDrawer(); openExportModal(); return; }
+  if(e.target.closest('#expCancel')){ closeExportModal(); return; }
+  if(e.target.closest('#expGo')){ runExport(); return; }
+  if(e.target.closest('#expScope button')){ expUI.scope=e.target.closest('button').dataset.scope; syncExpSeg(); return; }
+  if(e.target.closest('#expFmt button')){ expUI.fmt=e.target.closest('button').dataset.fmt; syncExpSeg(); return; }
   if(e.target.closest('#addPhrase')){ openPhraseModal(); return; }
   if(e.target.closest('#paCancel')){ closePhraseModal(); return; }
   if(e.target.closest('#paSave')){ savePhrase(); return; }
@@ -1350,13 +1457,6 @@ function savePhrase(){
   if(PAGE==='phrases') renderPhrases($('#pq').value);
 }
 
-// 页脚切换后在 phrases 页需绑定搜索/收藏
-const _origRender = render;
-function renderWithBind(){
-  _origRender();
-  if(PAGE==='phrases'){ renderPhrases($('#pq')?$('#pq').value:''); bindPhrasesBtns(); }
-  if(PAGE==='cases'){ bindCases(); }
-}
 function bindPhrasesBtns(){
   const ap=$('#addPhrase'); if(ap)ap.onclick=openPhraseModal;
   $$('.cchip').forEach(b=>b.onclick=()=>{
@@ -1365,8 +1465,604 @@ function bindPhrasesBtns(){
     renderPhrases($('#pq')?$('#pq').value:'');
   });
 }
-// 覆写 render 调用
-render = renderWithBind;
+
+/* ====================================================================
+   模块一：数据字典（§3/§4/§5/§7/§8，非导航模块，供完整文档导出）
+   ==================================================================== */
+App.register({
+  id:'data', title:'方法论数据字典', nav:false,
+  getDocument(){
+    const b=[Doc.title('社工破冰器 · 方法论数据字典'), Doc.p('对应 IcebreakingCase 模型 §3–§8，规范枚举与节奏倍率。')];
+    b.push(Doc.h1('一、接触场景与环境线索（§3）'));
+    b.push(Doc.table(['场景','说明','座位','隐私','安全等级','现场提示'],
+      SCENES.map(s=>[s.n,s.t,s.env.seat,s.env.privacy,s.env.safety,s.tip])));
+    b.push(Doc.h1('二、案主类型、性格四维与节奏倍率（§4/§5）'));
+    b.push(Doc.table(['类型','说明','节奏倍率','E/I','快慢','表达欲','初始信任','沉默等待','每轮提问'],
+      TYPES.map(t=>[t.n,t.t,'×'+t.rhythm,t.ei,t.speed,t.express,t.trust,silenceWait(t.id)+'s',qPerRound(t.id)+'句'])));
+    b.push(Doc.h1('三、现场破冰卡片（§7 最小执行单元）'));
+    b.push(Doc.table(['card_id','卡片','优先级','触发','能说的话','别说','原理'],
+      CARDS.map(c=>[c.card_id,c.t,PRI[c.priority],c.trigger,c.say,c.avoid_say||'—',c.why])));
+    b.push(Doc.h1('四、非语言字段提示（§8）'));
+    TYPES.forEach(t=>b.push(Doc.kv(t.n,nonVerbal(t.id))));
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块二：破冰流程（原有 6 步 + 计时器 + 摘要）
+   ==================================================================== */
+App.register({
+  id:'flow', title:'破冰流程', nav:true,
+  render(){
+    if(S.step===0)return step0(); if(S.step===1)return step1(); if(S.step===2)return step2();
+    if(S.step===3)return step3(); if(S.step===4)return step4(); return step5();
+  },
+  bind(){ bindCommon(); },
+  getDocument(anon){
+    const sc=SCENES.find(x=>x.id===S.scene), t=typeOf(S.type), tone=TONE.find(x=>x.id===S.tone);
+    const o=OPEN[S.scene], r=RATE.find(x=>x.k===S.rate), g=GAP[S.type];
+    const b=[Doc.title('社工破冰器 · 破冰方案'), Doc.p('生成时间：'+new Date().toLocaleString('zh-CN'))];
+    b.push(Doc.h1('一、接案基本信息'));
+    b.push(Doc.kv('接触场景',sc.n+'（'+sc.t+' · 隐私'+sc.env.privacy+' · 安全'+sc.env.safety+'）'));
+    b.push(Doc.kv('案主类型',t.n+' · 节奏倍率 ×'+t.rhythm));
+    b.push(Doc.kv('案主称呼',anon?'（已脱敏）':(S.name||'X先生/女士')));
+    b.push(Doc.kv('社工 / 单位',(S.me||'—')+' / '+(S.unit||'—')));
+    b.push(Doc.kv('开场基调',tone?tone.n:'—'));
+    b.push(Doc.h1('二、节奏策略（§5 倍率驱动）'));
+    b.push(Doc.kv('建议沉默等待',silenceWait(t.id)+' 秒（默认 8s × '+t.rhythm+'）'));
+    b.push(Doc.kv('每轮提问',qPerRound(t.id)+' 句'));
+    b.push(Doc.kv('是否当众记录',publicRecord(t.id)?'允许':'禁止（高防御/认知障碍）'));
+    b.push(Doc.kv('是否先承诺时长',promiseDuration(t.id)?'是':'否'));
+    b.push(Doc.kv('非语言提示',nonVerbal(t.id)));
+    b.push(Doc.h1('三、三句话开场白（§6）'));
+    b.push(Doc.p('1 · 亮身份 + 去权力感：'+fill(o.a)));
+    b.push(Doc.p('2 · 说保密 + 说例外：'+fill(o.b)));
+    b.push(Doc.p('3 · 开放式邀请，不抛问题：'+fill(o.c)));
+    b.push(Doc.h1('四、现场破冰卡片（§15 交叉表筛选）'));
+    b.push(Doc.table(['card_id','卡片','优先级','触发条件','能说的话','别说','原理'],
+      visibleCards(S.scene,S.type).map(c=>[c.card_id,c.t,PRI[c.priority],c.trigger,c.say,c.avoid_say||'—',c.why])));
+    b.push(Doc.h1('五、评估与回访（§9/§10）'));
+    b.push(Doc.kv('破冰等级',r.n+' — '+r.c+'（'+r.g+'）'));
+    b.push(Doc.kv('锚点 / 抗拒点',anon?'（已脱敏）':(S.memo||'—')));
+    b.push(Doc.kv('建议回访间隔',g[0]+'–'+g[1]+' 天（已填 '+S.gap+' 天）'));
+    b.push(Doc.kv('计划回访日期',S.date||'—'));
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块三：话术库（搜索 + 分类 + 收藏 + 自定义）
+   ==================================================================== */
+App.register({
+  id:'phrases', title:'话术库', nav:true,
+  render(){ return phrasesViewHTML(); },
+  bind(){ renderPhrases($('#pq')?$('#pq').value:''); bindPhrasesBtns(); },
+  getDocument(){
+    const b=[Doc.title('社工破冰器 · 话术库'), Doc.p('共 '+PHRASES.length+' 条内置 + '+CUSTOM.length+' 条自定义，按分类组织。')];
+    b.push(Doc.h2('专业速查 · 伦理红线'));
+    b.push(Doc.ul(['OARS 四件套：开放式提问 · 肯定 · 反映式倾听 · 摘要复述',
+      '会谈三技巧：支持性 · 引导性 · 影响性；3F 倾听：事实 / 感受 / 意图',
+      '保密例外：涉自伤、伤人、儿童或老人受虐待，必须打破保密并上报',
+      '危机第一原则：先稳情绪保安全，不评判不否定，必要时转介（心理援助热线 12356）']));
+    PH_CATS.forEach(cat=>{
+      const list=PHRASES.filter(p=>p.cat===cat);
+      if(!list.length)return;
+      b.push(Doc.h1(cat+'（'+list.length+'）'));
+      b.push(Doc.table(['情景','✅ 可以说','❌ 别说','🧠 原理'],list.map(p=>[p.q,p.a,p.w||'—',p.s||'—'])));
+    });
+    if(CUSTOM.length){
+      b.push(Doc.h1('我的自定义话术（'+CUSTOM.length+'）'));
+      b.push(Doc.table(['情景','✅ 可以说','❌ 别说','🧠 原理'],CUSTOM.map(p=>[p.q,p.a,p.w||'—',p.s||'—'])));
+    }
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块四：案主档案 / 历史记录
+   ==================================================================== */
+App.register({
+  id:'cases', title:'案主档案', nav:true,
+  render(){ return casesViewHTML(); },
+  bind(){ bindCases(); },
+  getDocument(anon){
+    const b=[Doc.title('社工破冰器 · 案主档案与回访进度'), Doc.p('共 '+CASES.length+' 份档案，生成时间：'+new Date().toLocaleString('zh-CN'))];
+    if(!CASES.length){ b.push(Doc.p('暂无档案。')); return b; }
+    b.push(Doc.h1('一、接案总览'));
+    b.push(Doc.table(['案主','场景','类型','等级','建档日期','回访完成度','锚点/抗拒点'],
+      CASES.map(c=>{
+        const done=c.followups.filter(f=>f.done).length, total=c.followups.length||1;
+        return [anon?'案主(已脱敏)':c.name, SCENES.find(s=>s.id===c.scene).n, typeOf(c.type).n,
+          RATE.find(r=>r.k===c.rate).n, (c.createdAt||'').slice(0,10), done+'/'+total+'（'+Math.round(done/total*100)+'%）',
+          anon?'（已脱敏）':(c.memo||'—')];
+      })));
+    b.push(Doc.h1('二、逐案回访明细'));
+    CASES.forEach((c,i)=>{
+      b.push(Doc.h2((i+1)+'. '+(anon?'案主(已脱敏)':c.name)));
+      b.push(Doc.kv('场景 / 类型',SCENES.find(s=>s.id===c.scene).n+' · '+typeOf(c.type).n));
+      if(!anon&&c.memo)b.push(Doc.kv('锚点 / 抗拒点',c.memo));
+      b.push(Doc.table(['回访日期','内容','状态'],c.followups.length?c.followups.map(f=>[f.date||'—',f.note||'回访',f.done?'已完成':'待办']):[['—','暂无回访计划','—']]));
+    });
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块五：安装引导与部署
+   ==================================================================== */
+App.register({
+  id:'install', title:'装到手机', nav:true,
+  render(){ return installViewHTML(); },
+  bind(){},
+  getDocument(){
+    return [Doc.title('社工破冰器 · 安装与部署说明'),
+      Doc.h1('装到手机 / 平板'),
+      Doc.ul(['iPhone / iPad（Safari）：分享 → 添加到主屏幕 → 添加',
+        '安卓（Chrome）：⋮ → 安装应用 / 添加到主屏幕',
+        '华为等国产浏览器：菜单 → 添加至桌面（需创建桌面快捷方式权限）',
+        '平板 / 电脑（Chrome/Edge）：地址栏「安装」，全屏使用']),
+      Doc.h1('部署成可分享的网站'),
+      Doc.ul(['GitHub Pages：把 index.html 推到仓库，Settings → Pages 启用',
+        'Netlify Drop / Vercel：拖拽 index.html 即上线',
+        '网盘 / 内网服务器 / 机构 OA：上传静态文件即可，无需后端']),
+      Doc.h1('隐私与伦理红线'),
+      Doc.ul(['全程离线可用、零网络请求；数据仅存本机浏览器',
+        '定期用「设置 → 导出/备份」保存，清缓存前务必备份',
+        '涉自伤、伤人、儿童或老人受虐待，必须打破保密、优先保护生命并上报',
+        '工作辅助工具，按本单位接案规范与伦理守则执行'])];
+  }
+});
+
+/* ====================================================================
+   模块六：记录（个案面谈记录，对齐参考模板（二））
+   ==================================================================== */
+const REC_FIELDS=[
+  {k:'clientName',l:'案主姓名',ph:'例如：李阿姨'},
+  {k:'ageGender',l:'年龄 / 性别',ph:'例如：68 / 女'},
+  {k:'marital',l:'婚姻状况',ph:'例如：丧偶'},
+  {k:'date',l:'面谈日期',ph:'',type:'date'},
+  {k:'time',l:'面谈时间',ph:'例如：10:00–10:40'},
+  {k:'place',l:'面谈地点',ph:'例如：案主家中 / 站点'},
+  {k:'sessionNo',l:'面谈次数',ph:'例如：第 1 次'},
+  {k:'worker',l:'工作员',ph:'例如：小张'},
+  {k:'supervisor',l:'督导教师',ph:'例如：王老师'},
+  {k:'purpose',l:'面谈目的',ph:'本次面谈想达成什么',area:true},
+  {k:'goalAchieved',l:'面谈目的是否达成',ph:'达成 / 部分达成 / 未达成，及原因',area:true},
+  {k:'problemStatus',l:'案主呈现的问题现况',ph:'',area:true},
+  {k:'observation',l:'工作员对案主的观察',ph:'情绪、非语言、互动等',area:true},
+  {k:'strengths',l:'案主的强处（优点）分析',ph:'优势、资源、韧性',area:true},
+  {k:'theorySkills',l:'专业态度、理论及技巧的运用',ph:'OARS、同理、反映感受、摘要…',area:true},
+  {k:'nextPlan',l:'进一步评估与跟进计划',ph:'下次目标、时间、转介',area:true},
+  {k:'supervisorOpinion',l:'导师意见',ph:'',area:true}
+];
+let recUI={form:null, dialog:null, open:{}};
+function recInput(f,val){
+  const id='rf_'+f.k;
+  const ctrl=f.area?`<textarea id="${id}" data-rec="${f.k}" placeholder="${esc(f.ph||'')}">${esc(val||'')}</textarea>`
+    :`<input id="${id}" type="${f.type||'text'}" data-rec="${f.k}" value="${esc(val||'')}" placeholder="${esc(f.ph||'')}">`;
+  return `<div class="field"><label for="${id}">${f.l}</label>${ctrl}</div>`;
+}
+function recDialogueRows(){
+  return (recUI.dialog||[]).map((d,i)=>`<div class="entry" data-drow="${i}">
+    <div class="eh"><select data-d="role">
+      <option ${d.role==='工作员'?'selected':''}>工作员</option><option ${d.role==='案主'?'selected':''}>案主</option></select>
+      <button class="mini danger" data-delrow="${i}" style="flex:0 0 auto;padding:4px 8px">删</button></div>
+    <input data-d="say" value="${esc(d.say||'')}" placeholder="对话内容" style="margin-bottom:6px">
+    <input data-d="feel" value="${esc(d.feel||'')}" placeholder="工作员感受 / 介入技巧（可空）">
+  </div>`).join('');
+}
+function syncRecForm(){
+  if(!recUI.form)return;
+  $$('[data-rec]').forEach(el=>recUI.form[el.dataset.rec]=el.value);
+  $$('[data-drow]').forEach(row=>{
+    const i=+row.dataset.drow;
+    if(!recUI.dialog[i])recUI.dialog[i]={};
+    row.querySelectorAll('[data-d]').forEach(el=>recUI.dialog[i][el.dataset.d]=el.value);
+  });
+}
+function recordsViewHTML(){
+  let h=`<div class="card"><h2>📝 个案面谈记录</h2>
+    <p class="sub">对齐实习作业模板（二）个案面谈记录 · 共 ${RECORDS.length} 份 · 仅本机存储</p>
+    <div class="btnrow"><button class="btn" id="recNew">＋ 新建面谈记录</button></div>
+    <div class="note">💡 可从「流程」完成后一键带入，或在此独立填写。记录与 Word/PDF 导出模块解耦。</div></div>`;
+  if(recUI.form){
+    const f=recUI.form;
+    h+=`<div class="card"><h2>${f.id?'✏️ 编辑':'＋ 新建'}面谈记录</h2>
+      <div class="sec-title">基本资料</div>
+      <div class="grid2">${REC_FIELDS.filter((_,i)=>i<9).map(x=>recInput(x,f[x.k])).join('')}</div>
+      ${recInput(REC_FIELDS[9],f.purpose)}
+      <div class="sec-title">过程 · 对话内容 / 工作员感受与介入技巧</div>
+      <div id="recDlg">${recDialogueRows()}</div>
+      <button class="mini ok" id="recAddRow" style="margin-top:4px">＋ 添加一行对话</button>
+      <div class="sec-title">评估与反思</div>
+      ${REC_FIELDS.slice(10).map(x=>recInput(x,f[x.k])).join('')}
+      <div class="form-actions"><button class="btn ghost" id="recCancel">取消</button><button class="btn" id="recSave">保存记录</button></div>
+    </div>`;
+  }
+  if(!RECORDS.length&&!recUI.form) h+=`<div class="empty"><span class="big">📝</span>还没有面谈记录。<br>点「＋ 新建面谈记录」开始，或在破冰流程完成后一键带入。</div>`;
+  RECORDS.forEach(r=>{
+    const op=recUI.open[r.id];
+    const dlg=(r.dialogue||[]).map(d=>`<div class="dlg ${d.role==='案主'?'client':''}"><div class="who">${esc(d.role||'工作员')}</div>${esc(d.say||'')}${d.feel?`<div style="font-size:.76rem;color:var(--gray);margin-top:3px">🧠 ${esc(d.feel)}</div>`:''}</div>`).join('');
+    const secs=REC_FIELDS.filter(f=>f.area&&r[f.k]).map(f=>`<div class="kvline"><b>${f.l}：</b>${esc(r[f.k])}</div>`).join('');
+    h+=`<div class="rec-card ${op?'open':''}" data-recopen="${r.id}">
+      <div class="rh" data-recToggle="${r.id}"><div>
+        <div class="rt">${esc(r.clientName||'（未记名）')} <span class="tag">${esc(r.sessionNo||'面谈')}</span></div>
+        <div class="rm">${esc(r.date||'—')} ${esc(r.time||'')} · ${esc(r.place||'—')} · 工作员 ${esc(r.worker||S.me||'—')}</div>
+      </div><span class="arr" style="margin-left:auto">▾</span></div>
+      <div class="rbody">
+        <div class="kvline"><b>面谈目的：</b>${esc(r.purpose||'—')}</div>
+        ${dlg||'<div class="kvline" style="color:var(--gray)">（无对话记录）</div>'}
+        ${secs}
+        <div class="acts" style="margin-top:10px">
+          <button class="mini" data-recEdit="${r.id}">✏️ 编辑</button>
+          <button class="mini" data-recDoc="${r.id}">📄 导出本条</button>
+          <button class="mini danger" data-recDel="${r.id}">🗑️ 删除</button>
+        </div>
+      </div></div>`;
+  });
+  return h;
+}
+function bindRecords(){
+  const nb=$('#recNew'); if(nb)nb.onclick=()=>{recUI.form={id:null};recUI.dialog=[{role:'工作员',say:'',feel:''},{role:'案主',say:'',feel:''}];render();};
+  const cancel=$('#recCancel'); if(cancel)cancel.onclick=()=>{recUI.form=null;render();};
+  const addRow=$('#recAddRow'); if(addRow)addRow.onclick=()=>{syncRecForm();recUI.dialog.push({role:'案主',say:'',feel:''});render();};
+  const save=$('#recSave'); if(save)save.onclick=()=>{
+    syncRecForm();
+    const f=recUI.form; if(!f.clientName&&!f.purpose){toast('请至少填写案主姓名或面谈目的');return;}
+    f.dialogue=(recUI.dialog||[]).filter(d=>d.say&&d.say.trim());
+    f.updatedAt=new Date().toISOString();
+    if(f.id){ const i=RECORDS.findIndex(x=>x.id===f.id); if(i>=0)RECORDS[i]=Object.assign({},RECORDS[i],f); }
+    else { f.id='rec'+Date.now(); f.createdAt=f.updatedAt; RECORDS.unshift(f); }
+    saveRecords(); recUI.form=null; render(); toast('面谈记录已保存 ✓');
+  };
+  $$('[data-recToggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.recToggle;recUI.open[id]=!recUI.open[id];render();});
+  $$('[data-delrow]').forEach(b=>b.onclick=()=>{syncRecForm();recUI.dialog.splice(+b.dataset.delrow,1);render();});
+  $$('[data-recEdit]').forEach(b=>b.onclick=()=>{
+    const r=RECORDS.find(x=>x.id===b.dataset.recEdit); if(!r)return;
+    recUI.form=Object.assign({},r); recUI.dialog=(r.dialogue||[]).map(d=>Object.assign({},d)); render();
+  });
+  $$('[data-recDel]').forEach(b=>b.onclick=()=>{
+    if(!confirm('确定删除这条面谈记录？'))return;
+    RECORDS=RECORDS.filter(x=>x.id!==b.dataset.recDel); saveRecords(); render(); toast('已删除');
+  });
+  $$('[data-recDoc]').forEach(b=>b.onclick=()=>exportSingle('records',b.dataset.recDoc));
+}
+App.register({
+  id:'records', title:'记录', nav:true,
+  render(){ return recordsViewHTML(); }, bind(){ bindRecords(); },
+  api:{ fromFlow(){
+    recUI.form={ id:null, clientName:S.name||'', date:new Date().toISOString().slice(0,10),
+      time:'', place:SCENES.find(x=>x.id===S.scene).n, sessionNo:'第 1 次', worker:S.me||'',
+      unit:S.unit||'', purpose:'', dialogue:[{role:'工作员',say:'',feel:''}] };
+    recUI.dialog=recUI.form.dialogue.map(d=>Object.assign({},d));
+    goPage('records'); toast('已从破冰流程带入，请补全面谈内容');
+  }},
+  getDocument(anon){
+    const b=[Doc.title('社工破冰器 · 个案面谈记录'),Doc.p('共 '+RECORDS.length+' 份 · 对齐实习作业模板（二）')];
+    if(!RECORDS.length){b.push(Doc.p('暂无面谈记录。'));return b;}
+    RECORDS.forEach((r,i)=>{
+      b.push(Doc.page()); b.push(Doc.h1('个案面谈记录（'+(i+1)+'）'));
+      b.push(Doc.h2('基本资料'));
+      b.push(Doc.table(['项目','内容','项目','内容'],[
+        ['案主姓名',anon?'（已脱敏）':(r.clientName||'—'),'年龄 / 性别',r.ageGender||'—'],
+        ['婚姻状况',r.marital||'—','面谈日期',r.date||'—'],
+        ['面谈时间',r.time||'—','面谈地点',r.place||'—'],
+        ['面谈次数',r.sessionNo||'—','工作员',r.worker||'—'],
+        ['督导教师',r.supervisor||'—','面谈目的',r.purpose||'—']]));
+      b.push(Doc.h2('过程'));
+      b.push(Doc.table(['面谈人物','对话内容','工作员感受 / 介入技巧'],
+        (r.dialogue||[]).length?r.dialogue.map(d=>[d.role||'—',d.say||'—',d.feel||'—']):[['—','（无对话记录）','—']]));
+      [['面谈目的是否达成','goalAchieved'],['案主呈现的问题现况','problemStatus'],
+       ['工作员对案主的观察','observation'],['案主的强处（优点）分析','strengths'],
+       ['专业态度、理论及技巧的运用','theorySkills'],['进一步评估与跟进计划','nextPlan'],
+       ['导师意见','supervisorOpinion']].forEach(([l,k])=>{ if(r[k])b.push(Doc.kv(l,r[k])); });
+    });
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块七：日志（每周实习工作记录表，对齐参考模板（一））
+   ==================================================================== */
+const LOG_NATURES=['面谈','探访','参观','会议','文书等','个案','小组'];
+let logUI={form:null, rows:null, open:{}};
+function logInput(l,k,val,ph,area){
+  const id='lf_'+k;
+  return `<div class="field"><label for="${id}">${l}</label>${area
+    ?`<textarea id="${id}" data-log="${k}" placeholder="${esc(ph||'')}">${esc(val||'')}</textarea>`
+    :`<input id="${id}" type="text" data-log="${k}" value="${esc(val||'')}" placeholder="${esc(ph||'')}">`}</div>`;
+}
+function logRowsHTML(){
+  return (logUI.rows||[]).map((r,i)=>`<div class="entry" data-lrow="${i}">
+    <div class="eh"><b>第 ${i+1} 项</b><button class="mini danger" data-ldelrow="${i}" style="flex:0 0 auto;padding:4px 8px">删</button></div>
+    <div class="grid2">
+      <input data-l="time" value="${esc(r.time||'')}" placeholder="时间（如 周一上午）">
+      <select data-l="nature">${LOG_NATURES.map(n=>`<option ${r.nature===n?'selected':''}>${n}</option>`).join('')}</select>
+    </div>
+    <textarea data-l="content" placeholder="工作内容" style="margin-top:6px;min-height:48px">${esc(r.content||'')}</textarea>
+    <textarea data-l="reflection" placeholder="反思 / 感想" style="margin-top:6px;min-height:48px">${esc(r.reflection||'')}</textarea>
+    <input data-l="followup" value="${esc(r.followup||'')}" placeholder="跟进 / 备注" style="margin-top:6px">
+  </div>`).join('');
+}
+function syncLogForm(){
+  if(!logUI.form)return;
+  $$('[data-log]').forEach(el=>logUI.form[el.dataset.log]=el.value);
+  $$('[data-lrow]').forEach(row=>{
+    const i=+row.dataset.lrow; if(!logUI.rows[i])logUI.rows[i]={};
+    row.querySelectorAll('[data-l]').forEach(el=>logUI.rows[i][el.dataset.l]=el.value);
+  });
+}
+function logsViewHTML(){
+  let h=`<div class="card"><h2>📆 每周实习工作记录表</h2>
+    <p class="sub">对齐实习作业模板（一）· 共 ${LOGS.length} 周 · 仅本机存储</p>
+    <div class="btnrow"><button class="btn" id="logNew">＋ 新建周记录</button></div>
+    <div class="note">💡 每条含「时间 / 工作性质 / 工作内容 / 反思感想 / 跟进备注」，可直接导出 Word 或直接打印为 PDF 提交。</div></div>`;
+  if(logUI.form){
+    const f=logUI.form;
+    h+=`<div class="card"><h2>${f.id?'✏️ 编辑':'＋ 新建'}周记录</h2>
+      <div class="grid2">
+        ${logInput('学生姓名','studentName',f.studentName||S.me||'','例如：张同学')}
+        ${logInput('学生学号','studentId',f.studentId||'','例如：20240101')}
+        ${logInput('实习督导教师','supervisor',f.supervisor||'','例如：王老师')}
+        ${logInput('实习单位','unit',f.unit||S.unit||'','例如：XX社区社工站')}
+        ${logInput('实习周数','weekNo',f.weekNo||'','例如：第 3 周')}
+        ${logInput('本周总时数','totalHours',f.totalHours||'','例如：12')}
+      </div>
+      <div class="sec-title">工作内容明细</div>
+      <div id="logRows">${logRowsHTML()}</div>
+      <button class="mini ok" id="logAddRow" style="margin-top:4px">＋ 添加一条工作记录</button>
+      <div class="form-actions"><button class="btn ghost" id="logCancel">取消</button><button class="btn" id="logSave">保存周记录</button></div>
+    </div>`;
+  }
+  if(!LOGS.length&&!logUI.form) h+=`<div class="empty"><span class="big">📆</span>还没有周记录。<br>点「＋ 新建周记录」开始填写。</div>`;
+  LOGS.forEach(l=>{
+    const op=logUI.open[l.id];
+    const rows=(l.rows||[]).map(r=>`<tr><td>${esc(r.time||'—')}</td><td>${esc(r.nature||'—')}</td><td>${esc(r.content||'—')}</td><td>${esc(r.reflection||'—')}</td><td>${esc(r.followup||'—')}</td></tr>`).join('');
+    h+=`<div class="rec-card ${op?'open':''}" data-logopen="${l.id}">
+      <div class="rh" data-logToggle="${l.id}"><div>
+        <div class="rt">${esc(l.weekNo||'周记录')} <span class="tag">${(l.rows||[]).length} 项</span></div>
+        <div class="rm">${esc(l.unit||'—')} · ${esc(l.studentName||'—')} · 共 ${esc(l.totalHours||'—')} 小时</div>
+      </div><span class="arr" style="margin-left:auto">▾</span></div>
+      <div class="rbody">
+        <div class="tblwrap" style="overflow-x:auto"><table class="tbl"><thead><tr><th>时间</th><th>工作性质</th><th>工作内容</th><th>反思/感想</th><th>跟进/备注</th></tr></thead><tbody>${rows||'<tr><td colspan="5">（无明细）</td></tr>'}</tbody></table></div>
+        <div class="acts" style="margin-top:10px">
+          <button class="mini" data-logEdit="${l.id}">✏️ 编辑</button>
+          <button class="mini" data-logDoc="${l.id}">📄 导出本条</button>
+          <button class="mini danger" data-logDel="${l.id}">🗑️ 删除</button>
+        </div>
+      </div></div>`;
+  });
+  return h;
+}
+function bindLogs(){
+  const nb=$('#logNew'); if(nb)nb.onclick=()=>{logUI.form={id:null};logUI.rows=[{time:'',nature:'面谈',content:'',reflection:'',followup:''}];render();};
+  const cancel=$('#logCancel'); if(cancel)cancel.onclick=()=>{logUI.form=null;render();};
+  const addRow=$('#logAddRow'); if(addRow)addRow.onclick=()=>{syncLogForm();logUI.rows.push({time:'',nature:'面谈',content:'',reflection:'',followup:''});render();};
+  const save=$('#logSave'); if(save)save.onclick=()=>{
+    syncLogForm();
+    const f=logUI.form, rows=(logUI.rows||[]).filter(r=>r.time||r.content||r.reflection);
+    if(!rows.length){toast('请至少填写一条工作内容');return;}
+    f.rows=rows; f.updatedAt=new Date().toISOString();
+    if(f.id){const i=LOGS.findIndex(x=>x.id===f.id);if(i>=0)LOGS[i]=Object.assign({},LOGS[i],f);}
+    else{f.id='log'+Date.now();f.createdAt=f.updatedAt;LOGS.unshift(f);}
+    saveLogs(); logUI.form=null; render(); toast('周记录已保存 ✓');
+  };
+  $$('[data-logToggle]').forEach(b=>b.onclick=()=>{const id=b.dataset.logToggle;logUI.open[id]=!logUI.open[id];render();});
+  $$('[data-ldelrow]').forEach(b=>b.onclick=()=>{syncLogForm();logUI.rows.splice(+b.dataset.ldelrow,1);render();});
+  $$('[data-logEdit]').forEach(b=>b.onclick=()=>{
+    const l=LOGS.find(x=>x.id===b.dataset.logEdit); if(!l)return;
+    logUI.form=Object.assign({},l); logUI.rows=(l.rows||[]).map(r=>Object.assign({},r)); render();
+  });
+  $$('[data-logDel]').forEach(b=>b.onclick=()=>{
+    if(!confirm('确定删除这条周记录？'))return;
+    LOGS=LOGS.filter(x=>x.id!==b.dataset.logDel); saveLogs(); render(); toast('已删除');
+  });
+  $$('[data-logDoc]').forEach(b=>b.onclick=()=>exportSingle('logs',b.dataset.logDoc));
+}
+App.register({
+  id:'logs', title:'日志', nav:true,
+  render(){ return logsViewHTML(); }, bind(){ bindLogs(); },
+  api:{ fromFlow(){
+    logUI.form={ id:null, studentName:S.me||'', unit:S.unit||'', weekNo:'', totalHours:'' };
+    logUI.rows=[{time:new Date().toISOString().slice(0,10),nature:S.scene==='phone'?'面谈':'探访',
+      content:SCENES.find(x=>x.id===S.scene).n+' · '+typeOf(S.type).n+' · 破冰评级：'+RATE.find(r=>r.k===S.rate).n,
+      reflection:'',followup:S.memo||''}];
+    goPage('logs'); toast('已从破冰流程带入，请补全反思与跟进');
+  }},
+  getDocument(anon){
+    const b=[Doc.title('社工破冰器 · 每周实习工作记录表'),Doc.p('共 '+LOGS.length+' 周 · 对齐实习作业模板（一）')];
+    if(!LOGS.length){b.push(Doc.p('暂无周记录。'));return b;}
+    LOGS.forEach((l,i)=>{
+      if(i>0)b.push(Doc.page());
+      b.push(Doc.h1('每周实习工作记录表（'+(i+1)+'）'));
+      b.push(Doc.kv('学生姓名',anon?'（已脱敏）':(l.studentName||'—')));
+      b.push(Doc.kv('学生学号',anon?'（已脱敏）':(l.studentId||'—')));
+      b.push(Doc.kv('实习督导教师',l.supervisor||'—'));
+      b.push(Doc.kv('实习单位',l.unit||'—'));
+      b.push(Doc.kv('实习周数 / 总时数',(l.weekNo||'—')+' / 共 '+(l.totalHours||'—')+' 小时'));
+      b.push(Doc.table(['时间','工作性质','工作内容','反思 / 感想','跟进 / 备注'],
+        (l.rows||[]).map(r=>[r.time||'—',r.nature||'—',r.content||'—',r.reflection||'—',r.followup||'—'])));
+    });
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块八：一键导出引擎（AST → 原生 .docx / PDF 打印）
+   零外部依赖：内置 ZIP(STORE)+OOXML 生成器，离线可用
+   ==================================================================== */
+const ExportEngine=(()=>{
+  const enc=new TextEncoder();
+  const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
+  function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+  function zip(files){
+    const parts=[],cd=[]; let off=0;
+    for(const f of files){
+      const nb=enc.encode(f.name),db=enc.encode(f.data),c=crc32(db);
+      const lh=new Uint8Array(30+nb.length),dv=new DataView(lh.buffer);
+      dv.setUint32(0,0x04034b50,true);dv.setUint16(4,20,true);dv.setUint16(6,0x0800,true);
+      dv.setUint16(8,0,true);dv.setUint16(10,0,true);dv.setUint16(12,0,true);
+      dv.setUint32(14,c,true);dv.setUint32(18,db.length,true);dv.setUint32(22,db.length,true);
+      dv.setUint16(26,nb.length,true);dv.setUint16(28,0,true);lh.set(nb,30);
+      const ch=new Uint8Array(46+nb.length),cv=new DataView(ch.buffer);
+      cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);
+      cv.setUint16(8,0x0800,true);cv.setUint16(10,0,true);cv.setUint16(12,0,true);cv.setUint16(14,0,true);
+      cv.setUint32(16,c,true);cv.setUint32(20,db.length,true);cv.setUint32(24,db.length,true);
+      cv.setUint16(28,nb.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);
+      cv.setUint16(34,0,true);cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,off,true);
+      ch.set(nb,46);parts.push(lh,db);cd.push(ch);off+=lh.length+db.length;
+    }
+    const cdSize=cd.reduce((s,x)=>s+x.length,0),eo=new Uint8Array(22),ev=new DataView(eo.buffer);
+    ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);
+    ev.setUint32(12,cdSize,true);ev.setUint32(16,off,true);
+    return new Blob([...parts,...cd,eo],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+  }
+  const xe=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const run=(txt,opt={})=>`<w:r><w:rPr><w:rFonts w:ascii="SimSun" w:eastAsia="SimSun" w:hAnsi="SimSun"/>${opt.b?'<w:b/>':''}${opt.sz?`<w:sz w:val="${opt.sz}"/><w:szCs w:val="${opt.sz}"/>`:''}${opt.color?`<w:color w:val="${opt.color}"/>`:''}</w:rPr><w:t xml:space="preserve">${xe(txt)}</w:t></w:r>`;
+  const para=(runs,opt={})=>`<w:p><w:pPr>${opt.border?'<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="1F7A6D"/></w:pBdr>':''}<w:spacing w:before="${opt.before||60}" w:after="${opt.after||60}" w:line="320" w:lineRule="auto"/>${opt.center?'<w:jc w:val="center"/>':''}</w:pPr>${runs}</w:p>`;
+  function blocksToXml(blocks){
+    let out='';
+    for(const b of blocks){
+      if(b.t==='title')out+=para(run(b.v,{b:true,sz:44,color:'155A50'}),{center:true,before:120,after:240});
+      else if(b.t==='h1')out+=para(run(b.v,{b:true,sz:30,color:'155A50'}),{before:240,after:120,border:true});
+      else if(b.t==='h2')out+=para(run(b.v,{b:true,sz:26}),{before:180,after:100});
+      else if(b.t==='h3')out+=para(run(b.v,{b:true,sz:24}),{before:120,after:80});
+      else if(b.t==='p')out+=para(run(b.v,{sz:22}));
+      else if(b.t==='kv')out+=para(run(b.k+'：',{b:true,sz:22})+run(b.v,{sz:22}));
+      else if(b.t==='ul')out+=(b.v||[]).map(x=>para(run('• '+x,{sz:22}))).join('');
+      else if(b.t==='page')out+=`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+      else if(b.t==='table'){
+        const cols=(b.h||[]).length||1, cw=Math.floor(9026/cols);
+        const grid=`<w:tblGrid>${Array(cols).fill(`<w:gridCol w:w="${cw}"/>`).join('')}</w:tblGrid>`;
+        const borders=`<w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(s=>`<w:${s} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`).join('')}</w:tblBorders>`;
+        const cell=(txt,head)=>`<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/>${head?'<w:shd w:val="clear" w:fill="E7F4F1"/>':''}</w:tcPr>${para(run(txt,{b:!!head,sz:20}),{before:20,after:20})}</w:tc>`;
+        const hdr=`<w:tr>${(b.h||[]).map(x=>cell(x,true)).join('')}</w:tr>`;
+        const body=(b.r||[]).map(row=>`<w:tr>${Array.from({length:cols},(_,j)=>cell(row[j]||'',false)).join('')}</w:tr>`).join('');
+        out+=`<w:tbl><w:tblPr><w:tblW w:w="9026" w:type="dxa"/>${borders}<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${hdr}${body}</w:tbl>`;
+      }
+    }
+    return out;
+  }
+  function toDocx(blocks,title){
+    const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+
+      blocksToXml(blocks)+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+      '<Default Extension="xml" ContentType="application/xml"/>'+
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+    const rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+    return zip([{name:'[Content_Types].xml',data:contentTypes},{name:'_rels/.rels',data:rels},{name:'word/document.xml',data:documentXml}]);
+  }
+  function blocksToHtml(blocks){
+    const he=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return blocks.map(b=>{
+      if(b.t==='title')return `<h1>${he(b.v)}</h1>`;
+      if(b.t==='h1')return `<h2>${he(b.v)}</h2>`;
+      if(b.t==='h2')return `<h3>${he(b.v)}</h3>`;
+      if(b.t==='h3')return `<h3>${he(b.v)}</h3>`;
+      if(b.t==='p')return `<p>${he(b.v)}</p>`;
+      if(b.t==='kv')return `<p><b>${he(b.k)}：</b>${he(b.v)}</p>`;
+      if(b.t==='ul')return `<ul>${(b.v||[]).map(x=>`<li>${he(x)}</li>`).join('')}</ul>`;
+      if(b.t==='page')return `<div class="pb"></div>`;
+      if(b.t==='table')return `<table><thead><tr>${(b.h||[]).map(x=>`<th>${he(x)}</th>`).join('')}</tr></thead><tbody>${(b.r||[]).map(r=>`<tr>${r.map(x=>`<td>${he(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      return '';
+    }).join('');
+  }
+  function toPdf(blocks){
+    const d=$('#printDoc'); d.innerHTML=blocksToHtml(blocks);
+    setTimeout(()=>{ window.print(); },120);
+  }
+  function download(blob,name){
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},300);
+  }
+  return {toDocx,toPdf,download,blocksToHtml};
+})();
+let expUI={scope:'all',fmt:'docx',picks:{}};
+function openExportModal(){
+  expUI.picks={}; App.all().forEach(m=>expUI.picks[m.id]=true);
+  renderModPicks(); syncExpSeg();
+  $('#exportModal').classList.add('on'); $('#overlay').classList.add('on');
+}
+function closeExportModal(){ $('#exportModal').classList.remove('on'); if(!$('#drawer').classList.contains('on'))$('#overlay').classList.remove('on'); }
+function renderModPicks(){
+  $('#modPicks').innerHTML=App.all().map(m=>{
+    const n=App.documentOf(m.id,false).length;
+    return `<label class="modpick"><input type="checkbox" data-mod="${m.id}" ${expUI.picks[m.id]?'checked':''}>
+      <span>${m.title}</span><span class="cnt">${n} 段</span></label>`;
+  }).join('');
+  $$('[data-mod]').forEach(c=>c.onchange=()=>expUI.picks[c.dataset.mod]=c.checked);
+}
+function syncExpSeg(){
+  $$('#expScope button').forEach(b=>b.classList.toggle('sel',b.dataset.scope===expUI.scope));
+  $$('#expFmt button').forEach(b=>b.classList.toggle('sel',b.dataset.fmt===expUI.fmt));
+  $('#modPicks').classList.toggle('hidden',expUI.scope!=='pick');
+}
+function collectExportBlocks(){
+  const ids=expUI.scope==='all'?App.all().map(m=>m.id):App.all().filter(m=>expUI.picks[m.id]).map(m=>m.id);
+  const anon=!!SET.anon;
+  const blocks=[Doc.title('社工破冰器 · 导出文档')];
+  blocks.push(Doc.p('导出范围：'+(expUI.scope==='all'?'完整文档（全部模块）':ids.map(id=>App.get(id).title).join('、'))+
+    (anon?' · 已脱敏':'')+' · 生成时间：'+new Date().toLocaleString('zh-CN')));
+  ids.forEach((id,i)=>{
+    const m=App.get(id); if(!m)return;
+    const seg=App.documentOf(id,anon);
+    if(!seg.length)return;
+    if(expUI.scope==='pick'||i>0)blocks.push(Doc.page());
+    blocks.push(...seg);
+  });
+  return blocks;
+}
+function runExport(){
+  const blocks=collectExportBlocks();
+  const name='社工破冰器_'+(expUI.scope==='all'?'完整文档':'指定模块')+'_'+new Date().toISOString().slice(0,10);
+  if(expUI.fmt==='docx'){
+    ExportEngine.download(ExportEngine.toDocx(blocks,name),name+'.docx');
+    toast('已生成 Word (.docx) ✓');
+  }else{
+    toast('正在打开打印面板，选「另存为 PDF」即可');
+    ExportEngine.toPdf(blocks);
+  }
+  closeExportModal();
+}
+/* 单条记录/日志导出（由对应模块的“导出本条”触发） */
+function exportSingle(moduleId,itemId){
+  const id=SET.anon&&!confirm('当前已开启「导出脱敏版」，是否仍导出本条？\n点取消则先去设置关闭脱敏。')?null:moduleId;
+  if(!id)return;
+  const m=App.get(moduleId); if(!m)return;
+  let blocks;
+  if(moduleId==='records'){
+    const r=RECORDS.find(x=>x.id===itemId); if(!r)return;
+    blocks=m.getDocument(SET.anon).slice(0,2);
+    blocks.push(Doc.h1('个案面谈记录'));
+    blocks.push(Doc.table(['项目','内容','项目','内容'],[
+      ['案主姓名',SET.anon?'（已脱敏）':(r.clientName||'—'),'年龄 / 性别',r.ageGender||'—'],
+      ['婚姻状况',r.marital||'—','面谈日期',r.date||'—'],
+      ['面谈时间',r.time||'—','面谈地点',r.place||'—'],
+      ['面谈次数',r.sessionNo||'—','工作员',r.worker||'—'],
+      ['督导教师',r.supervisor||'—','面谈目的',r.purpose||'—']]));
+    blocks.push(Doc.h2('过程'));
+    blocks.push(Doc.table(['面谈人物','对话内容','工作员感受 / 介入技巧'],(r.dialogue||[]).length?r.dialogue.map(d=>[d.role||'—',d.say||'—',d.feel||'—']):[['—','（无）','—']]));
+    REC_FIELDS.slice(10).forEach(f=>{if(r[f.k])blocks.push(Doc.kv(f.l,r[f.k]));});
+  }else{
+    const l=LOGS.find(x=>x.id===itemId); if(!l)return;
+    blocks=m.getDocument(SET.anon).slice(0,2);
+    blocks.push(Doc.h1('每周实习工作记录表'));
+    blocks.push(Doc.kv('学生姓名',SET.anon?'（已脱敏）':(l.studentName||'—')));
+    blocks.push(Doc.kv('学生学号',SET.anon?'（已脱敏）':(l.studentId||'—')));
+    blocks.push(Doc.kv('实习督导教师',l.supervisor||'—'));
+    blocks.push(Doc.kv('实习单位',l.unit||'—'));
+    blocks.push(Doc.kv('实习周数 / 总时数',(l.weekNo||'—')+' / 共 '+(l.totalHours||'—')+' 小时'));
+    blocks.push(Doc.table(['时间','工作性质','工作内容','反思 / 感想','跟进 / 备注'],(l.rows||[]).map(r=>[r.time||'—',r.nature||'—',r.content||'—',r.reflection||'—',r.followup||'—'])));
+  }
+  ExportEngine.download(ExportEngine.toDocx(blocks,'导出'),'社工破冰器_'+(moduleId==='records'?'面谈记录':'周记录')+'_'+new Date().toISOString().slice(0,10)+'.docx');
+  toast('已生成 Word (.docx) ✓');
+}
 
 /* ============ 启动 ============ */
 $('#app').classList.add('show');
