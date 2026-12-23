@@ -181,6 +181,29 @@ footer button .ico{font-size:1.15rem}
 .f4q{font-size:.72rem;color:var(--gray);margin:2px 0 5px}
 .f4row textarea{min-height:52px;font-size:.84rem}
 .f4sum{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+/* ===================== 数据同步 / 权限 ===================== */
+.syncbox{border:1.5px solid var(--line);border-radius:12px;padding:12px 13px;margin-top:10px;background:var(--card)}
+.syncbox.locked{background:var(--note-bg);border-style:dashed}
+.synclabel{font-size:.78rem;color:var(--gray);margin-bottom:5px}
+.syncinput{width:100%;border:1.5px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:10px;padding:10px 11px;font-size:.86rem;font-family:inherit}
+.syncinput:focus{border-color:var(--green);outline:none}
+.pill{display:inline-block;font-size:.7rem;font-weight:700;padding:2px 9px;border-radius:20px}
+.pill.ok{background:var(--green-l);color:var(--green-d)}
+.pill.warn{background:var(--red-bg);color:var(--red)}
+.pill.mute{background:var(--note-bg);color:var(--gray)}
+.permtab{width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px}
+.permtab th,.permtab td{border:1px solid var(--line);padding:6px 7px;text-align:left;vertical-align:top}
+.permtab th{background:var(--chip-sel);color:var(--green-d)}
+.inboxrow{border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:9px;background:var(--card)}
+.inboxrow .ih{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.8rem}
+.inboxrow .ib{font-size:.82rem;line-height:1.6;margin-top:6px;white-space:pre-wrap;word-break:break-word}
+pre.codeblock{background:var(--note-bg);border:1px solid var(--line);border-radius:10px;padding:10px;
+  font-size:.7rem;line-height:1.5;overflow-x:auto;white-space:pre;margin:8px 0 0;font-family:ui-monospace,Menlo,Consolas,monospace}
+body.submitmode footer,body.submitmode .stepper,body.submitmode #gear{display:none!important}
+/* 提交模式彻底隔离属主入口：抽屉（设置/导入/导出/同步收集箱）一律不可达 */
+body.submitmode #drawer,body.submitmode #overlay{display:none!important}
+body.submitmode main{padding:12px;max-width:640px;margin:0 auto}
 /* 打印 / PDF 专用容器 */
 #printDoc{display:none}
 @media print{
@@ -384,6 +407,10 @@ html.reduce *{animation-duration:.001ms!important;transition-duration:.001ms!imp
   <div class="setgroup">一键导出（Word / PDF）</div>
   <button class="btn orange" id="btnExportDoc">📄 导出文档（选模块 / 完整文档）</button>
 
+  <div class="setgroup">团队数据同步（仅属主可读）</div>
+  <button class="btn" id="btnSync">📥 打开同步收集箱</button>
+  <div class="note">同事通过提交链接把实践数据以<b>密文</b>发给你，自动/手动同步到本机；<b>只有你本人</b>能解密查看。</div>
+
   <div class="setgroup">分享 / 部署（做成可分享的网站）</div>
   <button class="btn" id="btnShare">🔗 复制分享链接（当前方案）</button>
   <button class="btn ghost" id="btnDlSite">⬇️ 下载单文件网页（可发送 / 托管）</button>
@@ -432,6 +459,8 @@ html.reduce *{animation-duration:.001ms!important;transition-duration:.001ms!imp
 
 <script>
 "use strict";
+/* 提交模式参数（含属主公钥）。提前声明：goPage/openDrawer 需在初始化阶段即能安全引用 */
+let SUBMIT_P=null;
 /* ============ 基础数据（对齐 IcebreakingCase 数据模型 §2–§4） ============ */
 /* SCENES：§3 接触场景 + 环境线索（座位 / 隐私等级 / 安全等级） */
 const SCENES = [
@@ -751,6 +780,222 @@ const LS = {
   get(k,def){ try{ const v=localStorage.getItem(k); return v===null?def:JSON.parse(v); }catch(e){ return def; } },
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 };
+/* ================================================================
+   §16 数据同步：端到端加密的「收集箱」
+   ---------------------------------------------------------------
+   设计要点（安全模型）：
+   1) 提交者在自己的浏览器里用「属主公钥」加密数据，服务器只存密文；
+      属主的私钥永不离开本机（口令 PBKDF2 派生密钥包裹后才落盘）。
+   2) 通道只负责搬运密文，不解密、不校验身份，因此即使通道是公开的
+      （GitHub Issue / 任意 HTTP 端点），他人拿到的也只是无法解读的密文。
+   3) 属主视图需要口令解锁：解锁后私钥只在内存（session 作用域），
+      刷新页面即失效，必须重新输入口令。
+   4) 属主令牌（Owner Token）只存在属主本机，用于读取通道；
+      提交者永远拿不到它 —— 这是「仅本人可读」的关键。
+   ================================================================ */
+const SYNC={
+  /* 通道配置：属主本机保存 */
+  cfg: LS.get('ice_sync_cfg',{channel:'',endpoint:'',repo:'',owner:'',label:'pobing-sync',token:'',pollMin:0,auto:false}),
+  /* 密钥库：私钥经口令派生密钥加密后落盘 */
+  vault: LS.get('ice_sync_vault',null),
+  /* 收到的密文信封（尚未解密） */
+  inbox: LS.get('ice_sync_inbox',[]),
+  /* 会话态：解锁后私钥仅存在于内存 */
+  unlocked:false, privKey:null, decMem:{},
+  lastSync: LS.get('ice_sync_meta',{}).lastSync||'', lastCount:0
+};
+function saveSyncCfg(){ LS.set('ice_sync_cfg',SYNC.cfg); }
+function saveSyncVault(){ LS.set('ice_sync_vault',SYNC.vault); }
+function saveSyncInbox(){ LS.set('ice_sync_inbox',SYNC.inbox); }
+function saveSyncMeta(){ LS.set('ice_sync_meta',{lastSync:SYNC.lastSync}); }
+
+/* ---------- 字节 / Base64 工具（无依赖） ---------- */
+function b64u8(u8){ let s=''; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); }
+function u8b64(str){ const bin=atob(str); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u; }
+function u8str(u8){ return new TextDecoder().decode(u8); }
+function stru8(s){ return new TextEncoder().encode(s); }
+function u8concat(a,b){ const u=new Uint8Array(a.length+b.length); u.set(a,0); u.set(b,a.length); return u; }
+/* WebCrypto 仅在安全上下文（HTTPS / localhost）可用；file:// 下不可用，需明确提示 */
+const HAS_CRYPTO=(typeof crypto!=='undefined'&&crypto.subtle&&typeof crypto.subtle.importKey==='function');
+const CRYPTO_HINT='端到端加密需要安全上下文：请通过 <b>HTTPS 网址</b> 或 <b>localhost</b> 打开本应用（双击本地文件 file:// 打开时浏览器禁用 WebCrypto，加密功能不可用）。';
+
+/* ---------- 口令派生密钥（PBKDF2, SHA-256, 210000 轮） ---------- */
+async function deriveKey(pass,saltB64){
+  const salt=u8b64(saltB64);
+  const base=await crypto.subtle.importKey('raw',stru8(pass),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:210000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+/* ---------- 生成属主密钥对（RSA-OAEP 2048 + AES-GCM 包裹私钥） ---------- */
+async function createVault(pass){
+  const kp=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
+  const pubJwk=await crypto.subtle.exportKey('jwk',kp.publicKey);
+  const privRaw=await crypto.subtle.exportKey('pkcs8',kp.privateKey);
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const saltB64=b64u8(salt);
+  const dk=await deriveKey(pass,saltB64);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},dk,privRaw);
+  return {v:1,algo:'RSA-OAEP-2048+AESGCM',salt:saltB64,iv:b64u8(iv),ct:b64u8(new Uint8Array(ct)),
+    pub:pubJwk,createdAt:new Date().toISOString()};
+}
+/* ---------- 用口令解锁私钥（口令错则解密失败） ---------- */
+async function unlockVault(pass){
+  if(!SYNC.vault) throw new Error('尚未创建密钥库');
+  const dk=await deriveKey(pass,SYNC.vault.salt);
+  let privRaw;
+  try{
+    privRaw=await crypto.subtle.decrypt({name:'AES-GCM',iv:u8b64(SYNC.vault.iv)},dk,u8b64(SYNC.vault.ct));
+  }catch(e){ throw new Error('口令不正确'); }
+  const pk=await crypto.subtle.importKey('pkcs8',privRaw,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+  SYNC.privKey=pk; SYNC.unlocked=true;
+  return pk;
+}
+/* ---------- 锁定：私钥从内存清除 ---------- */
+function lockVault(){ SYNC.privKey=null; SYNC.unlocked=false; }
+/* ---------- 公钥指纹（用于核对提交页是否指向你的密钥库） ---------- */
+async function pubFingerprint(){
+  if(!SYNC.vault) return '';
+  const jwk=SYNC.vault.pub;
+  const canon=JSON.stringify({e:jwk.e,kty:jwk.kty,n:jwk.n});
+  const d=await crypto.subtle.digest('SHA-256',stru8(canon));
+  const h=[...new Uint8Array(d)].slice(0,6).map(x=>x.toString(16).padStart(2,'0')).join('');
+  return h.match(/.{1,4}/g).join('-').toUpperCase();
+}
+/* ---------- 加密一个信封（提交者侧 / 属主侧通用） ---------- */
+async function sealEnvelope(obj,pubJwk){
+  const pub=await crypto.subtle.importKey('jwk',pubJwk,{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+  const aes=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+  const rawAes=await crypto.subtle.exportKey('raw',aes);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,stru8(JSON.stringify(obj)));
+  const wrapped=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,rawAes);
+  return {v:1,enc:'RSA-OAEP-2048/AES-256-GCM',iv:b64u8(iv),ct:b64u8(new Uint8Array(ct)),ek:b64u8(new Uint8Array(wrapped)),
+    ts:new Date().toISOString()};
+}
+/* ---------- 解开一个信封（仅属主，持有私钥） ---------- */
+async function openEnvelope(env){
+  if(!SYNC.privKey) throw new Error('未解锁');
+  const rawAes=await crypto.subtle.decrypt({name:'RSA-OAEP'},SYNC.privKey,u8b64(env.ek));
+  const aes=await crypto.subtle.importKey('raw',rawAes,{name:'AES-GCM'},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u8b64(env.iv)},aes,u8b64(env.ct));
+  return JSON.parse(u8str(new Uint8Array(pt)));
+}
+/* ---------- 提交链接：#s=<base64url 提交页参数>（含公钥，不含任何秘密） ----------
+   用 base64url（- _ 替代 + /，去尾部 =）避免链接被转义或截断后无法还原 */
+function b64urlEnc(obj){
+  return btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+    .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64urlDec(str){
+  try{
+    const s=String(str).replace(/-/g,'+').replace(/_/g,'/');
+    const pad=s.length%4?('===='.slice(s.length%4)): '';
+    return JSON.parse(decodeURIComponent(escape(atob(s+pad))));
+  }catch(e){ return null; }
+}
+function buildSubmitURL(pubJwk){
+  const payload={v:1,pub:pubJwk,ep:SYNC.cfg.endpoint||'',ch:SYNC.cfg.channel||'',lb:SYNC.cfg.label||'pobing-sync',
+    rp:SYNC.cfg.repo?SYNC.cfg.owner+'/'+SYNC.cfg.repo:''};
+  return location.origin+location.pathname+'#s='+b64urlEnc(payload);
+}
+/* ---------- 读取提交页参数 ---------- */
+function readSubmitParams(){
+  const m=location.hash.match(/#s=([^&]+)/);
+  if(!m) return null;
+  const d=b64urlDec(m[1]);
+  if(!d||!d.pub||d.pub.kty!=='RSA'){
+    if(m[1].length>40) setTimeout(()=>toast('提交链接已损坏或被截断，请向收集方索取新的链接'),600);
+    return null;
+  }
+  return d;
+}
+/* ================================================================
+   §16.1 同步通道（属主侧）
+   ---------------------------------------------------------------
+   通道 A：GitHub Issues（免服务器，Issue 公开但内容是密文）
+   通道 B：任意 HTTP 收集端点（POST 明文 JSON 信封，GET 需属主令牌）
+   触发：手动「立即同步」+ 可选定时轮询（pollMin）+ 可选实时订阅（Server-Sent Events）
+   ================================================================ */
+const SyncChannel={
+  /* 通道 A：拉取 GitHub Issues 列表，解析正文里的密文信封 */
+  async pullGitHub(){
+    const {owner,repo,token,label}=SYNC.cfg;
+    if(!owner||!repo||!token) throw new Error('GitHub 通道需要 owner / repo / 令牌');
+    const url='https://api.github.com/repos/'+encodeURIComponent(owner+'/'+repo)+'/issues?state=all&labels='+encodeURIComponent(label||'pobing-sync')+'&per_page=50';
+    const r=await fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}});
+    if(!r.ok) throw new Error('GitHub 返回 '+r.status);
+    const list=await r.json();
+    const out=[];
+    for(const it of list){
+      const env=extractEnvelope(it.body);
+      if(env) out.push({id:'gh:'+it.id,src:'GitHub Issue #'+it.number,env});
+    }
+    return out;
+  },
+  /* 通道 B：拉取自建端点（需属主令牌） */
+  async pullEndpoint(){
+    const {endpoint,token}=SYNC.cfg;
+    if(!endpoint) throw new Error('未配置收集端点');
+    const r=await fetch(endpoint,{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok) throw new Error('端点返回 '+r.status);
+    const data=await r.json();
+    const items=Array.isArray(data)?data:(data.items||[]);
+    return items.map(it=>{
+      const env=(it&&it.env)?it.env:extractEnvelope(it&&it.body);
+      return env?{id:it.id||('ep:'+(it.ts||Math.random())),src:it.src||'收集端点',env}:null;
+    }).filter(Boolean);
+  },
+  async pullAll(){
+    const ch=SYNC.cfg.channel;
+    if(ch==='github') return await this.pullGitHub();
+    if(ch==='endpoint') return await this.pullEndpoint();
+    if(ch==='both') return (await this.pullGitHub()).concat(await this.pullEndpoint());
+    throw new Error('未配置同步通道');
+  },
+  /* 推送（提交者侧）：把密文信封 POST 到收集端点
+     提交者端点地址来自提交链接（SUBMIT_P.ep），属主端来自本机配置 */
+  async pushEnvelope(env,epOverride){
+    const ep=epOverride||SYNC.cfg.endpoint;
+    if(!ep) throw new Error('未配置收集端点');
+    const r=await fetch(ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({env})});
+    if(!r.ok) throw new Error('端点返回 '+r.status);
+    return true;
+  },
+  /* 实时订阅：端点若支持 SSE，则推送到达即自动拉取 */
+  subscribe(onNew){
+    const ep=SYNC.cfg.endpoint;
+    if(!ep||typeof EventSource==='undefined') return false;
+    try{
+      const es=new EventSource(ep+'?stream=1');
+      es.onmessage=()=>{ try{ onNew(); }catch(e){} };
+      es.onerror=()=>{};
+      SYNC.es=es; return true;
+    }catch(e){ return false; }
+  },
+  unsubscribe(){ if(SYNC.es){ try{ SYNC.es.close(); }catch(e){} SYNC.es=null; } }
+};
+/* 从任意文本中抽取密文信封（形如 {{PB1:...}} 的标记块） */
+function extractEnvelope(text){
+  if(!text) return null;
+  const m=String(text).match(/\{\{PB1:([A-Za-z0-9+/=]+)\}\}/);
+  if(!m) return null;
+  try{ return JSON.parse(atob(m[1])); }catch(e){ return null; }
+}
+function envelopeToText(env){ return '{{PB1:'+btoa(JSON.stringify(env))+'}}'; }
+/* 合并新信封到收件箱（按 id 去重） */
+function mergeInbox(items){
+  let added=0;
+  const seen=new Set(SYNC.inbox.map(x=>x.id));
+  for(const it of items){
+    if(seen.has(it.id)) continue;
+    SYNC.inbox.unshift(it); seen.add(it.id); added++;
+  }
+  SYNC.inbox=SYNC.inbox.slice(0,200);
+  saveSyncInbox();
+  return added;
+}
+
+
 const SET = Object.assign({dark:false, vib:true, snd:true, reduce:false, fs:1, anon:false}, LS.get('ice_settings',{}));
 const S = Object.assign({step:0, scene:'home', type:'introvert', tone:'t',
   name:'', unit:'社区社工站', me:'张', gap:7, gapd:'', rate:'loose', memo:'', date:'',
@@ -1345,10 +1590,11 @@ function installViewHTML(){
 }
 
 /* ============ 页脚 / 路由 ============ */
-function goPage(p){ PAGE=p; if(p==='flow'){} render(); }
+/* 提交模式下锁定路由：提交者只能停留在提交页，无法进入属主的任何视图 */
+function goPage(p){ if(SUBMIT_P){ return; } PAGE=p; if(p==='flow'){} render(); }
 
 /* ============ 设置抽屉交互 ============ */
-function openDrawer(){ $('#drawer').classList.add('on'); $('#overlay').classList.add('on'); }
+function openDrawer(){ if(SUBMIT_P) return; $('#drawer').classList.add('on'); $('#overlay').classList.add('on'); }
 function closeDrawer(){ $('#drawer').classList.remove('on'); $('#overlay').classList.remove('on'); }
 
 /* ============ 数据导出 / 导入 / 清空 ============ */
@@ -1362,7 +1608,11 @@ function exportData(){
   const logs=anon?LOGS.map(l=>({...l,studentName:'（已脱敏）',studentId:'（已脱敏）'})):LOGS;
   const payload={ app:'社工破冰器', ver:2, model:'IcebreakingCase',
     exportedAt:new Date().toISOString(), anonymized:anon,
-    settings:SET, flow:anon?stripIdentifiable(S):S, cases, fav:FAV, custom:CUSTOM, records:recs, logs };
+    settings:SET, flow:anon?stripIdentifiable(S):S, cases, fav:FAV, custom:CUSTOM, records:recs, logs,
+    /* 同步：只备份通道配置与密文收件箱。
+       密钥库虽经口令加密，仍建议单独保管；属主令牌一并备份（便于换设备），
+       因此备份文件等同于「属主凭据」，请按机密材料保管。 */
+    sync:{ cfg:SYNC.cfg, vault:SYNC.vault, inbox:SYNC.inbox, lastSync:SYNC.lastSync } };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -1450,19 +1700,30 @@ function importData(file){
       if(Array.isArray(d.custom))CUSTOM=d.custom;
       if(Array.isArray(d.records))RECORDS=d.records;
       if(Array.isArray(d.logs))LOGS=d.logs;
+      if(d.sync){
+        if(d.sync.cfg)SYNC.cfg=Object.assign(SYNC.cfg,d.sync.cfg);
+        if(d.sync.vault)SYNC.vault=d.sync.vault;
+        if(Array.isArray(d.sync.inbox))SYNC.inbox=d.sync.inbox;
+        if(d.sync.lastSync)SYNC.lastSync=d.sync.lastSync;
+        saveSyncCfg(); saveSyncVault(); saveSyncInbox(); saveSyncMeta();
+        lockVault();               // 恢复后强制重新解锁，私钥不留在内存
+      }
       saveSettings(); saveFlow(); saveCases(); saveFav(); saveCustom(); saveRecords(); saveLogs();
       applyTheme(); render(); closeDrawer();
-      toast('已从备份恢复 ✓');
+      toast('已从备份恢复 ✓'+(d.sync?'（同步密钥库需重新解锁）':''));
     }catch(e){ toast('文件无法识别，恢复失败'); }
   };
   r.readAsText(file);
 }
 function clearAll(){
-  if(!confirm('确定清空全部本地数据？\n包括案主档案、收藏、自定义话术与所有设置。\n建议先「导出/备份」。此操作不可恢复。')) return;
-  ['ice_settings','ice_flow','ice_cases','ice_fav','ice_custom','ice_records','ice_logs'].forEach(k=>localStorage.removeItem(k));
+  if(!confirm('确定清空全部本地数据？\n包括案主档案、收藏、自定义话术、同步密钥库与收件箱。\n建议先「导出/备份」。此操作不可恢复。')) return;
+  ['ice_settings','ice_flow','ice_cases','ice_fav','ice_custom','ice_records','ice_logs',
+   'ice_sync_cfg','ice_sync_vault','ice_sync_inbox','ice_sync_meta'].forEach(k=>localStorage.removeItem(k));
   CASES=[]; FAV=[]; CUSTOM=[]; RECORDS=[]; LOGS=[];
+  SYNC.cfg=LS.get('ice_sync_cfg',{channel:'',endpoint:'',repo:'',owner:'',label:'pobing-sync',token:'',pollMin:0,auto:false});
+  SYNC.vault=null; SYNC.inbox=[]; lockVault(); syncSaveDecrypted({});
   Object.assign(SET,{dark:false,vib:true,snd:true,reduce:false,fs:1});
-  Object.assign(S,{step:0,scene:'home',type:'introvert',tone:'t',name:'',unit:'社区社工站',me:'张',gap:7,gapd:'',rate:'loose',memo:'',date:''});
+  Object.assign(S,{step:0,scene:'home',type:'introvert',tone:'t',name:'',unit:'社区社工站',me:'张',gap:7,gapd:'',rate:'loose',memo:'',date:'',f4:f4Empty()});
   applyTheme(); render(); closeDrawer();
   toast('已全部清空');
 }
@@ -1480,6 +1741,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#btnShare')){ copyShareLink(); return; }
   if(e.target.closest('#btnDlSite')){ downloadSite(); return; }
   if(e.target.closest('#btnExportDoc')){ closeDrawer(); openExportModal(); return; }
+  if(e.target.closest('#btnSync')){ closeDrawer(); goPage('sync'); return; }
   if(e.target.closest('#expCancel')){ closeExportModal(); return; }
   if(e.target.closest('#expGo')){ runExport(); return; }
   if(e.target.closest('#expScope button')){ expUI.scope=e.target.closest('button').dataset.scope; syncExpSeg(); return; }
@@ -1974,7 +2236,288 @@ App.register({
 });
 
 /* ====================================================================
-   模块八：一键导出引擎（AST → 原生 .docx / PDF 打印）
+   模块八：同步（端到端加密收集箱，仅属主可读）
+   ==================================================================== */
+let syncUI={pass:'',busy:false,tab:'inbox'};
+function syncCfgView(){
+  const c=SYNC.cfg;
+  return `<div class="syncbox">
+    <div class="synclabel">同步通道（二选一或同时）</div>
+    <select class="syncinput" id="scChannel">
+      <option value="" ${c.channel===''?'selected':''}>未配置</option>
+      <option value="github" ${c.channel==='github'?'selected':''}>GitHub Issues（免服务器）</option>
+      <option value="endpoint" ${c.channel==='endpoint'?'selected':''}>自建 HTTP 收集端点</option>
+      <option value="both" ${c.channel==='both'?'selected':''}>两者都用</option>
+    </select>
+    <div class="grid2" style="margin-top:9px">
+      <div><div class="synclabel">GitHub owner</div><input class="syncinput" id="scOwner" value="${esc(c.owner||'')}" placeholder="你的用户名"></div>
+      <div><div class="synclabel">GitHub repo</div><input class="syncinput" id="scRepo" value="${esc(c.repo||'')}" placeholder="仓库名"></div>
+    </div>
+    <div style="margin-top:9px"><div class="synclabel">属主令牌（仅你持有，用于读取通道；提交者永远拿不到）</div>
+      <input class="syncinput" id="scToken" type="password" value="${esc(c.token||'')}" placeholder="Personal Access Token / 自建端点的读密钥" autocomplete="off"></div>
+    <div style="margin-top:9px"><div class="synclabel">自建端点地址（提交者 POST 到这里；属主带令牌 GET）</div>
+      <input class="syncinput" id="scEndpoint" value="${esc(c.endpoint||'')}" placeholder="https://example.com/collect"></div>
+    <div style="margin-top:9px"><div class="synclabel">Issue 标签（GitHub 通道用）</div>
+      <input class="syncinput" id="scLabel" value="${esc(c.label||'pobing-sync')}" placeholder="pobing-sync"></div>
+    <div class="btnrow">
+      <button class="btn ghost" id="scSaveCfg">保存通道配置</button>
+      <button class="btn" id="scPull">立即同步</button>
+    </div>
+    <div class="grid2" style="margin-top:9px">
+      <div><div class="synclabel">自动同步（进入本页即拉取）</div>
+        <select class="syncinput" id="scAuto">
+          <option value="0" ${c.auto?'':'selected'}>关闭</option>
+          <option value="1" ${c.auto?'selected':''}>开启（进入本页即拉取）</option>
+        </select></div>
+      <div><div class="synclabel">定时轮询间隔</div>
+        <select class="syncinput" id="scPoll">
+          <option value="0" ${!c.pollMin?'selected':''}>不轮询</option>
+          <option value="5" ${c.pollMin==5?'selected':''}>每 5 分钟</option>
+          <option value="15" ${c.pollMin==15?'selected':''}>每 15 分钟</option>
+          <option value="60" ${c.pollMin==60?'selected':''}>每 1 小时</option>
+        </select></div>
+    </div>
+    <div class="note">🔒 通道只搬运<b>密文</b>：提交者在自己的浏览器里用你的公钥加密，服务器存的是无法解读的密文包。即使 Issue 公开，他人也看不到内容。</div>
+  </div>`;
+}
+function syncVaultView(){
+  const has=!!SYNC.vault;
+  return `<div class="syncbox ${has?'':'locked'}">
+    ${HAS_CRYPTO?'':`<div class="note" style="margin-top:0;color:var(--red)">⚠️ ${CRYPTO_HINT}</div>`}
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b style="font-size:.92rem">🔐 我的密钥库</b>
+      <span class="pill ${has?(SYNC.unlocked?'ok':'mute'):'warn'}">${has?(SYNC.unlocked?'已解锁':'已锁定'):'未创建'}</span>
+    </div>
+    ${has?`<div class="kvline" style="margin-top:8px">公钥指纹：<b id="scFp">计算中…</b></div>
+      <div class="note">私钥经口令派生密钥（PBKDF2-SHA256 / 210000 轮 + AES-GCM）加密后只存在本机，<b>永不上传</b>；解锁后私钥仅驻留内存，刷新页面即失效。</div>
+      <div class="btnrow">
+        ${SYNC.unlocked?`<button class="btn ghost" id="scLock">🔒 立即锁定</button>`:`<button class="btn" id="scUnlock">解锁</button>`}
+        <button class="btn ghost" id="scRegen">重新生成密钥库</button>
+      </div>`
+    :`<div class="note">创建密钥库：生成 RSA-OAEP 2048 密钥对，私钥用你设定的口令加密保存在本机。之后别人提交的数据只有你能解开。</div>
+      <div class="btnrow"><button class="btn" id="scCreate">创建密钥库</button></div>`}
+  </div>`;
+}
+function syncSubmitLinkView(){
+  if(!SYNC.vault) return '';
+  const url=buildSubmitURL(SYNC.vault.pub);
+  return `<div class="syncbox">
+    <div class="synclabel">提交入口（发给同事的链接）</div>
+    <input class="syncinput" id="scSubmitURL" readonly value="${esc(url)}">
+    <div class="btnrow">
+      <button class="btn ghost" id="scCopyLink">复制提交链接</button>
+      <button class="btn ghost" id="scOpenLink">预览提交页</button>
+    </div>
+    <div class="note">链接里只有<b>公钥</b>与通道地址，<b>不含</b>属主令牌、也不含私钥。拿到链接的人只能提交密文，无法读取收件箱。</div>
+  </div>`;
+}
+function syncInboxView(){
+  const n=SYNC.inbox.length;
+  if(!n) return `<div class="empty"><span class="big">📥</span>还没有收到任何提交。<br>把上面的提交链接发给同事，或点「立即同步」拉取已有密文。</div>`;
+  return SYNC.inbox.map(it=>`<div class="inboxrow">
+    <div class="ih"><b>${esc(it.src||'未知来源')}</b>
+      <span class="pill mute">${esc((it.env&&it.env.ts||'').slice(0,16).replace('T',' '))}</span>
+      <span class="pill mute">密文 ${Math.round((it.env&&it.env.ct||'').length*0.75)} B</span>
+      <button class="mini" data-sync-dec="${esc(it.id)}">解密查看</button>
+      <button class="mini danger" data-sync-del="${esc(it.id)}">删除</button>
+    </div>
+    <div class="ib" data-sync-body="${esc(it.id)}"></div>
+  </div>`).join('');
+}
+function syncPermView(){
+  return `<div class="syncbox">
+    <div class="synclabel" style="margin-bottom:8px">权限控制矩阵</div>
+    <table class="permtab">
+      <thead><tr><th>环节</th><th>谁能看到明文</th><th>控制手段</th></tr></thead>
+      <tbody>
+        <tr><td>提交者浏览器</td><td>仅提交者本人</td><td>数据在其浏览器内加密，公钥可公开</td></tr>
+        <tr><td>传输中（通道）</td><td>无人</td><td>RSA-OAEP + AES-256-GCM 端到端加密，HTTPS</td></tr>
+        <tr><td>服务器 / Issue 存储</td><td>无人</td><td>只存密文信封；私钥从未离开属主设备</td></tr>
+        <tr><td>属主设备本地</td><td>仅属主</td><td>私钥经 PBKDF2 + AES-GCM 加密落盘，需口令解锁</td></tr>
+        <tr><td>属主页面内存</td><td>仅属主</td><td>解锁后私钥只在内存；刷新/锁定即清除</td></tr>
+        <tr><td>读取通道凭据</td><td>仅属主</td><td>属主令牌存本机，不随提交链接分发</td></tr>
+      </tbody>
+    </table>
+    <div class="note">📌 结论：<b>除你本人外，任何人（包括服务器管理员、GitHub 平台、拿到链接的同事）都无法读取同步过来的数据</b>；提交者只能提交，看不到别人的提交，也看不到你的收件箱。</div>
+  </div>`;
+}
+function syncViewHTML(){
+  return `<div class="card">
+    <h2>📥 数据同步 · 团队收集箱</h2>
+    <p class="sub">同事提交的数据以<b>密文</b>形式自动/手动同步到你的设备，<b>仅你本人可读</b>。</p>
+    <div class="btnrow">
+      <button class="btn ghost" id="scRefresh">刷新</button>
+      <button class="btn ghost" id="scGoSubmit">打开提交页</button>
+    </div>
+    <div class="note">🔒 触发方式：手动「立即同步」 + 自动（进入本页即拉取）+ 定时轮询；自建端点支持 SSE 时可实时推送到达。</div>
+  </div>
+  <div class="card">${syncVaultView()}${syncCfgView()}${syncSubmitLinkView()}</div>
+  <div class="card"><h2>📥 收件箱（${SYNC.inbox.length} 条密文）</h2>
+    <div id="scInbox">${syncInboxView()}</div>
+    <div class="btnrow"><button class="btn ghost" id="scExport">导出已解密内容（Word）</button>
+      <button class="btn ghost" id="scClear">清空收件箱</button></div>
+    <div class="note">💡 「解密查看」需要先解锁密钥库；导出的 Word 只包含你已解密并确认的数据。</div>
+  </div>
+  <div class="card"><h2>🛡️ 权限与安全说明</h2>${syncPermView()}</div>`;
+}
+/* 已解密内容只驻留内存（session），绝不写入 localStorage：
+   锁定 / 刷新 / 换设备后磁盘上只有密文，必须重新解锁才能读到明文 */
+function syncDecrypted(){ return SYNC.decMem||{}; }
+function syncSaveDecrypted(d){ SYNC.decMem=d||{}; }
+async function bindSync(){
+  const fp=$('#scFp'); if(fp){ try{ fp.textContent=await pubFingerprint(); }catch(e){ fp.textContent='(计算失败)'; } }
+  const c=$('#scCreate');
+  if(c)c.onclick=async()=>{
+    if(!HAS_CRYPTO){ toast('当前环境不支持加密（需 HTTPS / localhost）'); return; }
+    const pass=prompt('设置一个只有你知道的「解锁口令」\n（忘记将无法解开已收到的数据，请牢记）');
+    if(!pass||pass.length<4){ toast('口令至少 4 位'); return; }
+    try{ SYNC.vault=await createVault(pass); saveSyncVault(); toast('密钥库已创建 ✓'); render(); }
+    catch(e){ toast('创建失败：'+e.message); }
+  };
+  const u=$('#scUnlock');
+  if(u)u.onclick=async()=>{
+    const pass=prompt('输入解锁口令');
+    if(!pass) return;
+    try{ await unlockVault(pass); toast('已解锁 ✓ 可解密收件箱'); render(); }
+    catch(e){ toast(e.message||'解锁失败'); }
+  };
+  const lk=$('#scLock'); if(lk)lk.onclick=()=>{ lockVault(); toast('已锁定，私钥已从内存清除'); render(); };
+  const rg=$('#scRegen'); if(rg)rg.onclick=()=>{
+    if(!confirm('重新生成密钥库？\n旧私钥将失效，此前收到的密文将无法再解密。'))return;
+    const pass=prompt('为新的密钥库设置解锁口令');
+    if(!pass) return;
+    createVault(pass).then(v=>{ SYNC.vault=v; saveSyncVault(); syncSaveDecrypted({}); toast('已重新生成'); render(); });
+  };
+  const sv=$('#scSaveCfg');
+  if(sv)sv.onclick=()=>{
+    SYNC.cfg={channel:$('#scChannel').value, owner:$('#scOwner').value.trim(), repo:$('#scRepo').value.trim(),
+      token:$('#scToken').value.trim(), endpoint:$('#scEndpoint').value.trim(), label:$('#scLabel').value.trim()||'pobing-sync',
+      auto:$('#scAuto').value==='1', pollMin:+$('#scPoll').value||0};
+    saveSyncCfg(); toast('通道配置已保存 ✓'); applySyncAuto(); render();
+  };
+  const pl=$('#scPull');
+  if(pl)pl.onclick=()=>doSync(true);
+  const cl=$('#scCopyLink');
+  if(cl)cl.onclick=()=>{ copyText($('#scSubmitURL').value); };
+  const ol=$('#scOpenLink');
+  if(ol)ol.onclick=()=>{ window.open($('#scSubmitURL').value,'_blank'); };
+  const gs=$('#scGoSubmit');
+  if(gs)gs.onclick=()=>{ if(SYNC.vault) window.open(buildSubmitURL(SYNC.vault.pub),'_blank'); else toast('请先创建密钥库'); };
+  const rf=$('#scRefresh'); if(rf)rf.onclick=()=>render();
+  $$('[data-sync-dec]').forEach(b=>b.onclick=()=>syncDecryptOne(b.dataset.syncDec));
+  $$('[data-sync-del]').forEach(b=>b.onclick=()=>{
+    SYNC.inbox=SYNC.inbox.filter(x=>x.id!==b.dataset.syncDel); saveSyncInbox(); toast('已删除'); render();
+  });
+  const ex=$('#scExport');
+  if(ex)ex.onclick=()=>syncExportDocx();
+  const cr=$('#scClear');
+  if(cr)cr.onclick=()=>{
+    if(!confirm('清空收件箱（仅删本机副本，不影响通道上的密文）？'))return;
+    SYNC.inbox=[]; syncSaveDecrypted({}); toast('已清空'); render();
+  };
+}
+async function doSync(manual){
+  if(syncUI.busy) return;
+  syncUI.busy=true;
+  try{
+    const items=await SyncChannel.pullAll();
+    const added=mergeInbox(items);
+    SYNC.lastSync=new Date().toLocaleString('zh-CN'); saveSyncMeta();
+    toast(manual?('同步完成：新增 '+added+' 条，共 '+SYNC.inbox.length+' 条'):('已同步 · 新增 '+added+' 条'));
+    render();
+  }catch(e){
+    toast('同步失败：'+(e.message||e));
+  }finally{ syncUI.busy=false; }
+}
+async function syncDecryptOne(id){
+  if(!SYNC.unlocked){ toast('请先解锁密钥库'); return; }
+  const it=SYNC.inbox.find(x=>x.id===id); if(!it)return;
+  try{
+    const obj=await openEnvelope(it.env);
+    const D=syncDecrypted(); D[id]=obj; syncSaveDecrypted(D);
+    const el=document.querySelector('[data-sync-body="'+id+'"]');
+    if(el) el.textContent=formatDecrypted(obj);
+    toast('已解密 ✓');
+  }catch(e){ toast('解密失败：'+(e.message||e)); }
+}
+function formatDecrypted(o){
+  if(!o||typeof o!=='object') return String(o);
+  const L=[];
+  if(o.kind) L.push('类型：'+o.kind);
+  if(o.title) L.push('标题：'+o.title);
+  if(o.from) L.push('提交人：'+o.from);
+  if(o.note) L.push('备注：'+o.note);
+  if(o.f4) F4_DEF.forEach(d=>{ if(o.f4[d.k]) L.push(d.n+'：'+o.f4[d.k]); });
+  if(o.content) L.push('内容：'+o.content);
+  if(o.text) L.push('文本：'+o.text);
+  if(o.data&&typeof o.data==='object') Object.keys(o.data).forEach(k=>{
+    const v=o.data[k];
+    L.push(k+'：'+(typeof v==='object'?JSON.stringify(v):v));
+  });
+  if(!L.length) L.push(JSON.stringify(o));
+  return L.join('\n');
+}
+function syncExportDocx(){
+  const D=syncDecrypted();
+  const keys=Object.keys(D);
+  if(!keys.length){ toast('还没有已解密的内容可导出'); return; }
+  const b=[Doc.title('社工破冰器 · 团队收集箱导出'),Doc.p('共 '+keys.length+' 条 · 仅含属主已解密内容')];
+  keys.forEach((k,i)=>{
+    const it=SYNC.inbox.find(x=>x.id===k);
+    b.push(Doc.h1('提交 '+(i+1)+'（'+(it?it.src:'未知来源')+'）'));
+    const o=D[k];
+    if(o.from) b.push(Doc.kv('提交人',o.from));
+    if(o.title) b.push(Doc.kv('标题',o.title));
+    if(o.note) b.push(Doc.kv('备注',o.note));
+    if(o.f4) f4DocLines(o.f4).forEach(([kk,vv])=>b.push(Doc.kv(kk,vv)));
+    if(o.content) b.push(Doc.p(o.content));
+    if(o.text) b.push(Doc.p(o.text));
+    if(o.data&&typeof o.data==='object') Object.keys(o.data).forEach(kk=>{
+      const v=o.data[kk];
+      b.push(Doc.kv(kk,typeof v==='object'?JSON.stringify(v):String(v)));
+    });
+    if(i<keys.length-1) b.push(Doc.page());
+  });
+  const name='社工破冰器_收集箱_'+new Date().toISOString().slice(0,10);
+  ExportEngine.download(ExportEngine.toDocx(b,name),name+'.docx');
+  toast('已生成 Word (.docx) ✓');
+}
+/* 自动 / 定时同步调度 */
+let syncTimer=null;
+function applySyncAuto(){
+  if(syncTimer){ clearInterval(syncTimer); syncTimer=null; }
+  if(SYNC.cfg.pollMin>0){
+    syncTimer=setInterval(()=>{ if(PAGE==='sync') doSync(false); }, SYNC.cfg.pollMin*60*1000);
+  }
+  if(SYNC.cfg.auto && PAGE==='sync') setTimeout(()=>doSync(false),400);
+  if(SYNC.cfg.endpoint) SyncChannel.subscribe(()=>{ if(PAGE==='sync') doSync(false); });
+}
+App.register({
+  id:'sync', title:'同步', nav:false,
+  render(){ return syncViewHTML(); }, bind(){ bindSync(); },
+  getDocument(anon){
+    const D=syncDecrypted();
+    const keys=Object.keys(D);
+    if(!keys.length) return [];
+    const b=[Doc.title('社工破冰器 · 团队收集箱'),Doc.p('共 '+keys.length+' 条 · 仅属主可见内容')];
+    keys.forEach((k,i)=>{
+      const it=SYNC.inbox.find(x=>x.id===k);
+      b.push(Doc.h1('提交 '+(i+1)+'（'+(it?it.src:'未知来源')+'）'));
+      const o=D[k];
+      if(o.from) b.push(Doc.kv('提交人',o.from));
+      if(o.title) b.push(Doc.kv('标题',o.title));
+      if(o.note) b.push(Doc.kv('备注',o.note));
+      if(o.f4) f4DocLines(o.f4).forEach(([kk,vv])=>b.push(Doc.kv(kk,vv)));
+      if(o.content) b.push(Doc.p(o.content));
+      if(o.text) b.push(Doc.p(o.text));
+      if(i<keys.length-1) b.push(Doc.page());
+    });
+    return b;
+  }
+});
+
+/* ====================================================================
+   模块九：一键导出引擎（AST → 原生 .docx / PDF 打印）
    零外部依赖：内置 ZIP(STORE)+OOXML 生成器，离线可用
    ==================================================================== */
 const ExportEngine=(()=>{
@@ -2157,12 +2700,133 @@ function exportSingle(moduleId,itemId){
   toast('已生成 Word (.docx) ✓');
 }
 
+/* ====================================================================
+   §16.2 提交者入口（提交模式）
+   ---------------------------------------------------------------
+   访问控制要点：
+   - 该模式完全不渲染属主的任何数据（不读 RECORDS/LOGS/CASES/SYNC.inbox）
+   - 页面只含「属主公钥」，提交者在本地加密后只输出密文
+   - GitHub Issue 方式：把密文正文给属主，属主在自己的「同步」页拉取
+   ==================================================================== */
+let submitUI={busy:false};
+/* 提交路径判定：端点优先（p.ep 存在且通道允许），否则走 GitHub Issue 通道 */
+function submitViaEndpoint(p){
+  if(!p||!p.ep) return false;
+  if(p.ch==='github') return false;
+  if(p.ch==='endpoint'||p.ch==='both') return true;
+  return !p.rp;
+}
+function submitPageHTML(){
+  const p=SUBMIT_P;
+  const viaIssue=!submitViaEndpoint(p);
+  const useEp=submitViaEndpoint(p);
+  return `<div class="card">
+    <h2>📮 提交实践数据</h2>
+    <p class="sub">你的内容会在<b>本机浏览器内加密</b>后提交，收集方之外的人（包括服务器）都无法读取。</p>
+    <div class="note">🔒 端到端加密：只有收集方的私钥能解开。提交者无法查看他人的提交，也无法访问收集方的数据。</div>
+  </div>
+  <div class="card">
+    <h2>✍️ 填写内容</h2>
+    <div class="field"><label for="sbFrom">署名 / 机构（可填可不填）</label>
+      <input id="sbFrom" type="text" placeholder="例如：社区社工站 张三"></div>
+    <div class="field"><label for="sbTitle">一句话标题</label>
+      <input id="sbTitle" type="text" placeholder="例如：第一次入户破冰复盘"></div>
+    <div class="sec-title">4F 反思框架</div>
+    ${F4_DEF.map(d=>`<div class="f4row">
+      <div class="f4lab">${d.n}</div>
+      <div class="f4q">${d.q}</div>
+      <textarea id="sb_${d.k}" placeholder="${esc(d.ph)}"></textarea>
+    </div>`).join('')}
+    <div class="field" style="margin-top:10px"><label for="sbNote">补充说明（可选）</label>
+      <textarea id="sbNote" placeholder="其他想分享的内容"></textarea></div>
+    <div class="field"><label for="sbUpload">上传 JSON 文件（可选，直接提交结构化数据）</label>
+      <input id="sbUpload" type="file" accept=".json,application/json" style="font-size:.8rem"></div>
+    <div class="btnrow">
+      <button class="btn" id="sbSend">🔐 加密并提交</button>
+    </div>
+    <div id="sbResult"></div>
+  </div>
+  <div class="card">
+    <h2>📨 提交方式</h2>
+    <div class="note">${useEp
+      ? `本收集箱使用 <b>HTTP 收集端点</b>：点「加密并提交」后，数据会直接以密文 POST 到收集方的服务器，收集方在「同步」页拉取或实时接收。`
+      : `本收集箱使用 <b>GitHub Issue</b> 通道：点「加密并提交」后会生成一段<b>密文</b>，请把它作为 Issue 正文提交到 <b>${esc(p.rp||'（未填写仓库）')}</b> 仓库（标签 <b>${esc(p.lb||'pobing-sync')}</b>）。收集方在自己的「同步」页点「立即同步」即可收到。`}</div>
+    <div class="note">💡 无论哪种方式，<b>网络上传输的始终是密文</b>，任何中间环节都无法解读你的内容。</div>
+  </div>`;
+}
+function submitCollectPayload(){
+  const f4={};
+  F4_DEF.forEach(d=>{ const el=document.getElementById('sb_'+d.k); f4[d.k]=el?el.value.trim():''; });
+  const payload={v:1,kind:'pobing-practice',
+    from:(document.getElementById('sbFrom')||{}).value||'',
+    title:(document.getElementById('sbTitle')||{}).value||'',
+    f4:f4, note:(document.getElementById('sbNote')||{}).value||'',
+    ts:new Date().toISOString()};
+  return payload;
+}
+async function bindSubmit(){
+  const btn=document.getElementById('sbSend');
+  if(!btn)return;
+  btn.onclick=async()=>{
+    if(submitUI.busy)return;
+    if(!HAS_CRYPTO){ toast('当前环境不支持加密（需 HTTPS / localhost）'); return; }
+    submitUI.busy=true; btn.disabled=true;
+    const box=document.getElementById('sbResult');
+    try{
+      /* 可选：上传的 JSON 文件作为结构化数据一并提交 */
+      const fileEl=document.getElementById('sbUpload');
+      if(fileEl&&fileEl.files&&fileEl.files[0]){
+        const txt=await fileEl.files[0].text();
+        try{ submitUI.fileData=JSON.parse(txt); }catch(e){ toast('JSON 文件无法解析，仍将提交表单内容'); }
+      }
+      const payload=submitCollectPayload();
+      if(submitUI.fileData) payload.data=submitUI.fileData;
+      /* 核心：在提交者本机加密 */
+      const env=await sealEnvelope(payload,SUBMIT_P.pub);
+      const cipher=envelopeToText(env);
+      if(submitViaEndpoint(SUBMIT_P)){
+        await SyncChannel.pushEnvelope(env,SUBMIT_P.ep);
+        box.innerHTML=`<div class="note" style="margin-top:12px">✅ 已加密并提交成功。收集方拉取后即可在你的收集箱里看到这条数据。</div>`;
+        toast('提交成功 ✓');
+      }else{
+        /* GitHub Issue 通道：给出可直接粘贴的密文 + 跳转链接 */
+        const rp=SUBMIT_P.rp||'';
+        const url=rp?('https://github.com/'+rp+'/issues/new?title='+encodeURIComponent('破冰实践数据提交')+'&labels='+encodeURIComponent(SUBMIT_P.lb||'pobing-sync')+'&body='+encodeURIComponent(cipher)):'';
+        box.innerHTML=`<div class="note" style="margin-top:12px">✅ 已加密。下方是<b>密文</b>，复制后作为 Issue 正文提交给收集方即可：</div>
+          <textarea class="syncinput" id="sbCipher" readonly style="min-height:110px;font-size:.7rem;margin-top:8px">${esc(cipher)}</textarea>
+          <div class="btnrow">
+            <button class="btn ghost" id="sbCopyCipher">复制密文</button>
+            ${url?`<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">打开 GitHub 新建 Issue</a>`:''}
+          </div>`;
+        const cc=document.getElementById('sbCopyCipher');
+        if(cc)cc.onclick=()=>copyText(document.getElementById('sbCipher').value);
+        toast('已加密 ✓ 请复制密文提交');
+      }
+    }catch(e){
+      box.innerHTML=`<div class="note" style="margin-top:12px;color:var(--red)">提交失败：${esc(e.message||String(e))}</div>`;
+      toast('提交失败');
+    }finally{ submitUI.busy=false; btn.disabled=false; }
+  };
+}
+function renderSubmitMode(){
+  document.body.classList.add('submitmode');
+  $('#view').innerHTML=submitPageHTML();
+  bindSubmit();
+}
+
 /* ============ 启动 ============ */
 $('#app').classList.add('show');
 injectManifest();
-applyShared();   // 若带 #f= 分享链接打开，先还原方案
-applyTheme();
-render();
+/* 提交模式优先：带 #s= 的链接进入收集页，绝不加载属主视图 */
+SUBMIT_P=readSubmitParams();
+if(SUBMIT_P){
+  renderSubmitMode();
+}else{
+  applyShared();   // 若带 #f= 分享链接打开，先还原方案
+  applyTheme();
+  render();
+  applySyncAuto();
+}
 </script>
 </body>
 </html>
