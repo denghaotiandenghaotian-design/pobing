@@ -907,6 +907,10 @@ async function openEnvelopeWith(env,privKey){
 }
 /* 依次尝试属主同步私钥与开发者私钥：托管包是用开发者公钥封装的 */
 async function openEnvelopeAny(env){
+  if(env&&env.ekind==='ecdh'){
+    if(!Authz.ecdhPriv) throw new Error('未解锁开发者密钥');
+    return JSON.parse(u8str(await ecdhUnwrap(Authz.ecdhPriv,env)));
+  }
   const tries=[];
   if(SYNC.privKey) tries.push(SYNC.privKey);
   if(Authz.devPriv) tries.push(Authz.devPriv);
@@ -915,6 +919,12 @@ async function openEnvelopeAny(env){
     try{ return await openEnvelopeWith(env,k); }catch(e){ last=e; }
   }
   throw last||new Error('未解锁密钥库');
+}
+/* 托管包外层封装：优先紧凑 ECDH，兼容仅有 RSA 公钥的旧版 */
+async function sealHostEnvelope(obj,reg){
+  if(reg.devEcdhPub) return ecdhWrap(reg.devEcdhPub,stru8(JSON.stringify(obj)));
+  if(reg.devPub) return sealEnvelope(obj,reg.devPub);
+  throw new Error('尚未获取开发者公钥');
 }
 /* ---------- 提交链接：#s=<base64url 提交页参数>（含公钥，不含任何秘密） ----------
    用 base64url（- _ 替代 + /，去尾部 =）避免链接被转义或截断后无法还原 */
@@ -1096,6 +1106,50 @@ async function pubFp(jwk){
   const h=[...new Uint8Array(d)].slice(0,6).map(x=>x.toString(16).padStart(2,'0')).join('');
   return h.match(/.{1,4}/g).join('-').toUpperCase();
 }
+/* ---------- ECDH P-256 托管封装：公钥仅 65 字节，邀请链接大幅变短 ---------- */
+function b64urlRaw(u8){ return b64u8(u8).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function u8b64url(s){ const t=String(s).replace(/-/g,'+').replace(/_/g,'/'); return u8b64(t+(t.length%4?'===='.slice(t.length%4):'')); }
+async function ecdhPair(){
+  return crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits','deriveKey']);
+}
+async function ecdhDeriveKey(privKey,pubRaw,salt,info){
+  const pub=await crypto.subtle.importKey('raw',pubRaw,{name:'ECDH',namedCurve:'P-256'},false,[]);
+  const secret=await crypto.subtle.deriveBits({name:'ECDH',public:pub},privKey,256);
+  const hk=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:stru8(info)},hk,
+    {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function ecdhWrap(pubB64,bytes){
+  const eph=await ecdhPair();
+  const ephRaw=new Uint8Array(await crypto.subtle.exportKey('raw',eph.publicKey));
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const key=await ecdhDeriveKey(eph.privateKey,u8b64url(pubB64),salt,'ice-ecdh-wrap-v1');
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:stru8('ice-ecdh-wrap-v1')},key,bytes);
+  return {ekind:'ecdh',eph:b64urlRaw(ephRaw),salt:b64urlRaw(salt),iv:b64urlRaw(iv),ct:b64urlRaw(new Uint8Array(ct))};
+}
+async function ecdhUnwrap(privKey,box){
+  const key=await ecdhDeriveKey(privKey,u8b64url(box.eph),u8b64url(box.salt),'ice-ecdh-wrap-v1');
+  return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8b64url(box.iv),
+    additionalData:stru8('ice-ecdh-wrap-v1')},key,u8b64url(box.ct)));
+}
+/* 统一托管封装/解封：新账号用紧凑 ECDH，旧账号的 RSA 封装继续兼容 */
+async function devWrapDek(pubInfo,bytes){
+  if(pubInfo&&pubInfo.ecdh) return ecdhWrap(pubInfo.ecdh,bytes);
+  if(pubInfo&&pubInfo.rsa) return rsaWrap(pubInfo.rsa,bytes);
+  throw new Error('没有可用的开发者公钥');
+}
+async function devUnwrapDek(wrap){
+  if(wrap&&wrap.ekind==='ecdh'){
+    if(!Authz.ecdhPriv) throw new Error('缺少开发者 ECDH 私钥，无法解开托管封装');
+    return ecdhUnwrap(Authz.ecdhPriv,wrap);
+  }
+  if(wrap&&wrap.ek){
+    if(!Authz.devPriv) throw new Error('缺少开发者私钥，无法解开托管封装');
+    return rsaUnwrap(Authz.devPriv,wrap.ek);
+  }
+  throw new Error('无法识别的托管封装');
+}
 
 /* ---------- 命名空间：按账号隔离的加密数据仓 ---------- */
 const NS={
@@ -1155,7 +1209,7 @@ const NS={
 
 /* ---------- 权限核心 ---------- */
 const Authz={
-  reg:null, sess:null, dekRaw:null, devPriv:null, hosted:{},
+  reg:null, sess:null, dekRaw:null, devPriv:null, ecdhPriv:null, hosted:{},
   registry(){
     let r=LS.get(AUTH_REG,null);
     if(!r||typeof r!=='object') r={v:1,createdAt:new Date().toISOString(),devPub:null,devFp:'',accounts:{}};
@@ -1205,7 +1259,7 @@ const Authz={
     }catch(e){}
   },
   auditList(){ return LS.get(AUTH_AUDIT,[]); },
-  /* 登录：口令 → 解开 DEK；开发者额外解开自己的 RSA 私钥（用于托管封装） */
+  /* 登录：口令 → 解开 DEK；开发者额外解开托管私钥（RSA + 紧凑 ECDH） */
   async login(uid,pass){
     const acct=loadAcct(uid);
     if(!acct||!acct.dekWrap) throw new Error('账号不存在或数据已被清除');
@@ -1213,16 +1267,31 @@ const Authz={
     let dekRaw;
     try{ dekRaw=await aesOpen(acct.dekWrap,dk,aadDek(uid,'pass')); }
     catch(e){ throw new Error('口令不正确'); }
-    let priv=null;
+    let priv=null, ecdhPriv=null;
     if(acct.privWrap){
       const pdk=await deriveKey(pass,acct.privWrap.salt);
       try{
         const praw=await aesOpen(acct.privWrap,pdk,aadPriv(uid));
         priv=await crypto.subtle.importKey('pkcs8',praw,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+        if(acct.ecdhPrivWrap){
+          const eraw=await aesOpen(acct.ecdhPrivWrap,pdk,aadPriv(uid)+'|ecdh');
+          ecdhPriv=await crypto.subtle.importKey('pkcs8',eraw,{name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+        }else if(acct.role==='developer'){
+          /* 旧版开发者账号：登录时自动补一对紧凑 ECDH 密钥，使短邀请链接立即可用 */
+          const ekp=await ecdhPair();
+          const epub=new Uint8Array(await crypto.subtle.exportKey('raw',ekp.publicKey));
+          const epraw=await crypto.subtle.exportKey('pkcs8',ekp.privateKey);
+          acct.ecdhPub=b64urlRaw(epub);
+          acct.ecdhPrivWrap=await aesSeal(epraw,pdk,aadPriv(uid)+'|ecdh');
+          saveAcct(acct);
+          ecdhPriv=ekp.privateKey;
+          const r=this.registry();
+          if(r.accounts[uid]&&r.accounts[uid].role==='developer'){ r.devEcdhPub=acct.ecdhPub; this.saveRegistry(r); }
+        }
       }catch(e){ throw new Error('口令不正确'); }
     }
     this.sess={uid:uid,name:acct.name,role:acct.role,at:new Date().toISOString()};
-    this.dekRaw=dekRaw; this.devPriv=priv;
+    this.dekRaw=dekRaw; this.devPriv=priv; this.ecdhPriv=ecdhPriv;
     const reg=this.registry();
     if(reg.accounts[uid]){ reg.accounts[uid].lastLogin=new Date().toISOString(); this.saveRegistry(reg); }
     this.audit('允许','login',uid,'登录成功');
@@ -1231,7 +1300,7 @@ const Authz={
   /* 注销：清空内存中的 DEK 与开发者私钥 */
   logout(){
     if(this.sess) this.audit('允许','logout',this.sess.uid,'退出登录');
-    this.sess=null; this.dekRaw=null; this.devPriv=null; this.hosted={};
+    this.sess=null; this.dekRaw=null; this.devPriv=null; this.ecdhPriv=null; this.hosted={};
     NS.reset();
   }
 };
@@ -1253,7 +1322,9 @@ async function createAccount(opt){
     dekWrap:Object.assign({salt:b64u8(salt)},await aesSeal(dekRaw,dk,aadDek(uid,'pass'))),
     devWrap:null,privWrap:null,pub:null,blobs:{}};
   const reg=Authz.registry();
-  let devPub=opt.devPub||reg.devPub||null;
+  let pubInfo={ecdh:reg.devEcdhPub||null, rsa:reg.devPub||null};
+  if(opt.devEcdhPub) pubInfo={ecdh:opt.devEcdhPub, rsa:null};
+  else if(opt.devPub) pubInfo={rsa:opt.devPub, ecdh:null};
   if(role==='developer'){
     const kp=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,
       publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
@@ -1262,12 +1333,18 @@ async function createAccount(opt){
     const psalt=crypto.getRandomValues(new Uint8Array(16));
     const pdk=await deriveKey(pass,b64u8(psalt));
     acct.privWrap=Object.assign({salt:b64u8(psalt)},await aesSeal(privRaw,pdk,aadPriv(uid)));
-    devPub=acct.pub;                        /* 开发者用自己的公钥托管自己的 DEK */
+    /* 紧凑 ECDH 密钥对：用于生成短邀请链接；RSA 密钥对继续用于同步收集箱 */
+    const ekp=await ecdhPair();
+    const epub=new Uint8Array(await crypto.subtle.exportKey('raw',ekp.publicKey));
+    const epraw=await crypto.subtle.exportKey('pkcs8',ekp.privateKey);
+    acct.ecdhPub=b64urlRaw(epub);
+    acct.ecdhPrivWrap=await aesSeal(epraw,pdk,aadPriv(uid)+'|ecdh');
+    pubInfo={ecdh:acct.ecdhPub, rsa:acct.pub};   /* 开发者用自己的公钥托管自己的 DEK */
   }
-  if(devPub){ try{ acct.devWrap=await rsaWrap(devPub,dekRaw); }catch(e){ acct.devWrap=null; } }
+  if(pubInfo.ecdh||pubInfo.rsa){ try{ acct.devWrap=await devWrapDek(pubInfo,dekRaw); }catch(e){ acct.devWrap=null; } }
   saveAcct(acct);
   reg.accounts[uid]={uid:uid,name:name,role:role,createdAt:acct.createdAt,lastLogin:''};
-  if(role==='developer'){ reg.devPub=acct.pub; reg.devFp=await pubFp(acct.pub); }
+  if(role==='developer'){ reg.devPub=acct.pub; reg.devFp=await pubFp(acct.pub); reg.devEcdhPub=acct.ecdhPub; }
   Authz.saveRegistry(reg);
   return acct;
 }
@@ -1276,10 +1353,11 @@ async function createAccount(opt){
 async function buildHostPackage(){
   if(!Authz.sess) throw new Error('请先登录');
   const reg=Authz.registry();
-  if(!reg.devPub) throw new Error('尚未获取开发者公钥（请用开发者邀请链接打开本应用）');
+  const pubInfo={ecdh:reg.devEcdhPub||null, rsa:reg.devPub||null};
+  if(!pubInfo.ecdh&&!pubInfo.rsa) throw new Error('尚未获取开发者公钥（请用开发者邀请链接打开本应用）');
   await NS.flushNow();
   const acct=loadAcct(Authz.sess.uid)||{};
-  const devWrap=await rsaWrap(reg.devPub,Authz.dekRaw);
+  const devWrap=await devWrapDek(pubInfo,Authz.dekRaw);
   acct.devWrap=devWrap; saveAcct(acct);      /* 本机也留一份，同机开发者可直接查看 */
   return {kind:'authz-ns',v:1,uid:Authz.sess.uid,name:Authz.sess.name,role:Authz.sess.role,
     createdAt:acct.createdAt,devWrap:devWrap,blobs:acct.blobs||{}};
@@ -1301,15 +1379,13 @@ async function decryptAccountData(uid){
   if(uid===Authz.sess.uid) dekRaw=Authz.dekRaw;
   else{
     if(!acct.devWrap) throw new Error('该账号未授权开发者托管（缺少托管封装）');
-    if(!Authz.devPriv) throw new Error('缺少开发者私钥，无法解开托管封装');
-    dekRaw=await rsaUnwrap(Authz.devPriv,acct.devWrap.ek);
+    dekRaw=await devUnwrapDek(acct.devWrap);
   }
   return decryptBlobs(acct.blobs||{},uid,dekRaw);
 }
 async function decryptHostedData(pkg){
   if(!Authz.check('data.read',{uid:pkg.uid})) throw new Error('权限不足：无权查看该账号数据');
-  if(!Authz.devPriv) throw new Error('缺少开发者私钥，无法解开托管封装');
-  const dekRaw=await rsaUnwrap(Authz.devPriv,pkg.devWrap.ek);
+  const dekRaw=await devUnwrapDek(pkg.devWrap);
   return decryptBlobs(pkg.blobs||{},pkg.uid,dekRaw);
 }
 async function decryptBlobs(blobs,uid,dekRaw){
@@ -1323,19 +1399,41 @@ async function decryptBlobs(blobs,uid,dekRaw){
   return out;
 }
 
-/* ---------- 开发者邀请（携带开发者公钥，公开信息） ---------- */
+/* ---------- 开发者邀请（携带开发者公钥，公开信息） ----------
+   短格式：#a=e1.<65字节ECDH公钥Base64URL>[.<收集端点Base64URL>]（约 120 字符）
+   兼容旧格式：#a=<Base64URL(JSON，含 RSA 公钥)>                       */
+function b64urlStrEnc(s){
+  return btoa(unescape(encodeURIComponent(String(s)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64urlStrDec(s){
+  try{ const t=String(s).replace(/-/g,'+').replace(/_/g,'/');
+    const pad=t.length%4?('===='.slice(t.length%4)):'';
+    return decodeURIComponent(escape(atob(t+pad))); }catch(e){ return ''; }
+}
 function readDevInvite(){
   const m=String(location.hash||'').match(/#a=([^&]+)/);
   if(!m) return null;
-  const d=b64urlDec(m[1]);
+  const raw=m[1];
+  if(raw.slice(0,3)==='e1.'){
+    const parts=raw.split('.');
+    const ecdh=parts[1]||'';
+    if(!/^[A-Za-z0-9_-]{80,100}$/.test(ecdh)) return null;
+    return {v:2,ecdh:ecdh,ep:parts[2]?b64urlStrDec(parts[2]):'',fp:'',pub:null};
+  }
+  const d=b64urlDec(raw);
   if(!d||!d.pub||d.pub.kty!=='RSA') return null;
   return d;
 }
 function buildDevInvite(){
   const reg=Authz.registry();
+  const ep=SYNC.cfg.endpoint||'';
+  if(reg.devEcdhPub){
+    return location.origin+location.pathname+'#a=e1.'+reg.devEcdhPub+(ep?'.'+b64urlStrEnc(ep):'');
+  }
   if(!reg.devPub) return '';
+  /* 兼容尚未生成 ECDH 密钥的旧版开发者 */
   const payload={v:1,pub:reg.devPub,fp:reg.devFp,name:(Authz.sess&&Authz.sess.name)||'开发者',
-    ep:SYNC.cfg.endpoint||'',ch:SYNC.cfg.channel||'',lb:SYNC.cfg.label||'pobing-sync',
+    ep:ep,ch:SYNC.cfg.channel||'',lb:SYNC.cfg.label||'pobing-sync',
     rp:SYNC.cfg.repo?SYNC.cfg.owner+'/'+SYNC.cfg.repo:''};
   return location.origin+location.pathname+'#a='+b64urlEnc(payload);
 }
@@ -3288,8 +3386,11 @@ function applyDevInvite(){
   const inv=readDevInvite();
   if(!inv) return;
   const reg=Authz.registry();
-  if(!reg.devPub){ reg.devPub=inv.pub; reg.devFp=inv.fp||''; reg.devEp=inv.ep||''; Authz.saveRegistry(reg); }
-  else if(!reg.devEp&&inv.ep){ reg.devEp=inv.ep; Authz.saveRegistry(reg); }
+  let dirty=false;
+  if(inv.ecdh&&!reg.devEcdhPub){ reg.devEcdhPub=inv.ecdh; dirty=true; }
+  if(inv.pub&&!reg.devPub){ reg.devPub=inv.pub; reg.devFp=inv.fp||''; dirty=true; }
+  if(inv.ep&&!reg.devEp){ reg.devEp=inv.ep; dirty=true; }
+  if(dirty) Authz.saveRegistry(reg);
 }
 /* ---------- 门禁页 ---------- */
 function renderAuthGate(){
@@ -3380,7 +3481,8 @@ async function doAuthCreate(){
   const first=Authz.accounts().length===0;
   try{
     const inv=readDevInvite();
-    const acct=await createAccount({name:name,pass:p1,role:role,devPub:(inv&&inv.pub)||null});
+    const acct=await createAccount({name:name,pass:p1,role:role,
+      devEcdhPub:(inv&&inv.ecdh)||null,devPub:(inv&&inv.pub)||null});
     await Authz.login(acct.uid,p1);
     await afterLogin(first&&HAS_LEGACY);
     toast('账号已创建：'+name);
@@ -3440,7 +3542,7 @@ function accountViewHTML(){
     <div class="kvline"><b>名称：</b>${esc(s.name)}</div>
     <div class="kvline"><b>身份：</b>${isDev?'开发者（可查看全部用户数据）':'普通用户（仅可查看本人数据）'}</div>
     <div class="kvline"><b>账号 ID：</b><code>${esc(s.uid)}</code></div>
-    <div class="kvline"><b>开发者公钥指纹：</b>${esc(reg.devFp||'—')}</div>
+    <div class="kvline"><b>开发者公钥指纹：</b>${esc(reg.devFp||(reg.devEcdhPub?reg.devEcdhPub.slice(0,12).toUpperCase():'—'))}</div>
     <div class="btnrow">
       <button class="btn ghost" id="acSwitch">🔄 切换 / 退出账号</button>
       ${isDev?'<button class="btn" id="acAdmin">🛠️ 全局数据管理</button>':''}
@@ -3470,7 +3572,7 @@ async function doHostPackage(){
   try{
     const pkg=await buildHostPackage();
     const reg=Authz.registry();
-    const env=await sealEnvelope(pkg,reg.devPub);
+    const env=await sealHostEnvelope(pkg,reg);
     const text=envelopeToText(env);
     const ep=reg.devEp||'';
     const box=document.getElementById('acHostBox');
