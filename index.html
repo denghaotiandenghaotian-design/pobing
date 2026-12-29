@@ -3301,13 +3301,8 @@ function renderAuthGate(){
 function authGateHTML(){
   const reg=Authz.registry();
   const accs=Object.values(reg.accounts||{});
-  const inv=readDevInvite();
   let h=`<div class="card">
-    <h2>🔐 账号与数据权限</h2>
-    <p class="sub">本工具按账号隔离数据：<b>开发者</b>可查看全部用户数据，<b>普通用户</b>只能查看自己的数据。业务数据在本机以密文保存，密钥只在解锁后存在于内存。</p>`;
-  if(inv){
-    h+=`<div class="permrule">已收到开发者邀请（公钥指纹 <b>${esc(inv.fp||'—')}</b>）。创建账号后，你的 DEK 会额外用开发者公钥托管一份，开发者据此可在你授权后查看你的数据。</div>`;
-  }
+    <h2>🔐 账号与数据权限</h2>`;
   if(LEGACY_MODE){
     h+=`<div class="permrule no">当前环境不支持 WebCrypto（需通过 HTTPS 或 localhost 打开），无法启用加密账号体系，已降级为单机模式。</div>
       <div class="btnrow"><button class="btn" id="agLegacy">以单机模式继续</button></div>`;
@@ -3346,7 +3341,6 @@ function authGateHTML(){
   }
   h+=`<div class="btnrow"><button class="btn ghost" id="agRestore">📦 我有备份文件（恢复账号）</button></div>
     <input type="file" id="agFile" accept="application/json,.json" class="hidden" aria-hidden="true">
-    <div class="note">🔒 权限规则：<b>开发者</b>用 RSA 私钥解开各账号的托管封装，因此可查看全部用户数据；<b>普通用户</b>只持有自己账号的 DEK，无法解开他人数据 —— 改写本地存储也会因 AAD 校验失败而解不开。</div>
   </div>`;
   return h;
 }
