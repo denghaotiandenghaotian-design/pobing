@@ -3417,7 +3417,7 @@ function authGateHTML(){
     h+=`<div class="permrule">选择账号并输入口令登录：</div>
       <div class="authlist">${accs.map(a=>`<div class="authrow ${authUI.uid===a.uid?'sel':''}" data-agacct="${esc(a.uid)}">
         <div><div class="an">${esc(a.name)}</div>
-        <div style="font-size:.72rem;color:var(--gray)">${a.role==='developer'?'可查看全部用户数据':'仅可查看本人数据'}${a.lastLogin?' · 上次登录 '+esc(String(a.lastLogin).slice(0,10)):''}</div></div>
+        ${a.lastLogin?`<div style="font-size:.72rem;color:var(--gray)">上次登录 ${esc(String(a.lastLogin).slice(0,10))}</div>`:''}</div>
         <span class="pill ${a.role==='developer'?'ok':'mute'}">${a.role==='developer'?'开发者':'普通用户'}</span>
       </div>`).join('')}</div>
       <div class="field"><label for="agPass">口令</label><input type="password" id="agPass" autocomplete="current-password" placeholder="输入该账号的口令"></div>
@@ -3540,7 +3540,7 @@ function accountViewHTML(){
   let h=`<div class="card">
     <h2>🔐 当前账号</h2>
     <div class="kvline"><b>名称：</b>${esc(s.name)}</div>
-    <div class="kvline"><b>身份：</b>${isDev?'开发者（可查看全部用户数据）':'普通用户（仅可查看本人数据）'}</div>
+    <div class="kvline"><b>身份：</b>${isDev?'开发者':'普通用户'}</div>
     <div class="kvline"><b>账号 ID：</b><code>${esc(s.uid)}</code></div>
     <div class="kvline"><b>开发者公钥指纹：</b>${esc(reg.devFp||(reg.devEcdhPub?reg.devEcdhPub.slice(0,12).toUpperCase():'—'))}</div>
     <div class="btnrow">
