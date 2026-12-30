@@ -3433,8 +3433,8 @@ function authGateHTML(){
       <div class="field"><label for="agPass3">确认口令</label><input type="password" id="agPass3" autocomplete="new-password"></div>
       <div class="field"><label for="agRole">身份</label>
         <select id="agRole">
-          <option value="user" ${authUI.role==='user'?'selected':''}>普通用户（仅查看本人数据）</option>
-          <option value="developer" ${authUI.role==='developer'?'selected':''}>开发者（可查看全部用户数据）</option>
+          <option value="user" ${authUI.role==='user'?'selected':''}>普通用户</option>
+          <option value="developer" ${authUI.role==='developer'?'selected':''}>开发者</option>
         </select></div>
       ${HAS_LEGACY&&!accs.length?'<div class="permrule">☑ 将把本机旧版明文数据迁入这个账号（迁移后原明文从本机移除）</div>':''}
       <div class="btnrow"><button class="btn" id="agCreate">创建并进入</button><button class="btn ghost" id="agBack">返回</button></div>`;
